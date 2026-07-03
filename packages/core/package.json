@@ -15,10 +15,14 @@
   },
   "dependencies": {
     "@lifepress/db": "workspace:*",
+    "drizzle-orm": "^0.45.2",
     "pg-boss": "^12.25.0",
+    "sanitize-html": "^2.17.5",
+    "ulidx": "^2.4.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.9",
+    "@types/sanitize-html": "^2.16.0"
   }
 }

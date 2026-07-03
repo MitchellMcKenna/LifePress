@@ -1,0 +1,24 @@
+{
+  "name": "@lifepress/connectors",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@lifepress/core": "workspace:*",
+    "feedsmith": "^2.9.4",
+    "sanitize-html": "^2.17.5",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/sanitize-html": "^2.16.0",
+    "vitest": "^4.1.9"
+  }
+}

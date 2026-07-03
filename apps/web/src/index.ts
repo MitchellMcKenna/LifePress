@@ -9,7 +9,8 @@ import { type Context, Hono } from "hono";
 import postgres from "postgres";
 import { createAuth } from "./auth.ts";
 import { configureLogging } from "./logging.ts";
-import { profilePage } from "./pages.ts";
+import { itemPage, type ProfileData, profilePage } from "./pages.ts";
+import { getItemByPublicId, getTimeline } from "./timeline.ts";
 
 const config = loadConfig();
 await configureLogging(config.LOG_LEVEL === "debug" ? "debug" : "info");
@@ -28,24 +29,70 @@ app.get("/healthz", (c) => c.json({ ok: true }));
 
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
-app.get("/:handle{@[a-zA-Z0-9_.-]+}", async (c) => {
-  const username = c.req.param("handle")?.slice(1);
-  if (!username) return c.notFound();
+const HANDLE = "@[a-zA-Z0-9_.-]+";
+
+async function loadProfile(username: string): Promise<ProfileData | null> {
   const [user] = await db.select().from(users).where(eq(users.username, username)).limit(1);
-  if (!user) return c.notFound();
+  if (!user) return null;
   const [fc] = await db
     .select({ value: count() })
     .from(followers)
     .where(eq(followers.userId, user.id));
+  return {
+    username: user.username,
+    name: user.name,
+    bio: user.bio,
+    host: config.publicHost,
+    followerCount: fc?.value ?? 0,
+  };
+}
+
+async function userIdFor(username: string): Promise<string | null> {
+  const [user] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.username, username))
+    .limit(1);
+  return user?.id ?? null;
+}
+
+function usernameFrom(c: Context): string | null {
+  return c.req.param("handle")?.slice(1) ?? null;
+}
+
+async function renderTimeline(c: Context, service?: string) {
+  const username = usernameFrom(c);
+  if (!username) return c.notFound();
+  const profile = await loadProfile(username);
+  const userId = await userIdFor(username);
+  if (!profile || !userId) return c.notFound();
+  const { items, nextCursor } = await getTimeline(db, userId, {
+    before: c.req.query("before"),
+    service,
+  });
+  c.header("Cache-Control", "public, max-age=60");
   return c.html(
-    profilePage({
-      username: user.username,
-      name: user.name,
-      bio: user.bio,
-      host: config.publicHost,
-      followerCount: fc?.value ?? 0,
+    profilePage(profile, items, {
+      nextCursor,
+      ...(service ? { filterService: service } : {}),
     }),
   );
+}
+
+app.get(`/:handle{${HANDLE}}`, (c) => renderTimeline(c));
+
+app.get(`/:handle{${HANDLE}}/service/:service`, (c) => renderTimeline(c, c.req.param("service")));
+
+app.get(`/:handle{${HANDLE}}/items/:publicId`, async (c) => {
+  const username = usernameFrom(c);
+  if (!username) return c.notFound();
+  const profile = await loadProfile(username);
+  const userId = await userIdFor(username);
+  if (!profile || !userId) return c.notFound();
+  const item = await getItemByPublicId(db, userId, c.req.param("publicId"));
+  if (!item) return c.notFound();
+  c.header("Cache-Control", "public, max-age=300");
+  return c.html(itemPage(profile, item));
 });
 
 app.get("/", async (c) => {

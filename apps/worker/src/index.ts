@@ -1,9 +1,12 @@
+import { registerBuiltinConnectors } from "@lifepress/connectors";
 import { loadConfig } from "@lifepress/core/config";
 import { createQueue } from "@lifepress/core/queue";
 import { createDb } from "@lifepress/db";
 import { createLifepressFederation } from "@lifepress/federation";
 import { configure, getConsoleSink } from "@logtape/logtape";
 import postgres from "postgres";
+import { type PollJobData, pollConnection } from "./jobs/poll.ts";
+import { schedulerTick } from "./jobs/scheduler.ts";
 
 const config = loadConfig();
 await configure({
@@ -21,10 +24,14 @@ const queue = createQueue(config.DATABASE_URL);
 const controller = new AbortController();
 
 async function main() {
+  registerBuiltinConnectors();
   await queue.start();
   console.log("[worker] pg-boss started");
 
-  // App job handlers (polling/ingest land here in M1)
+  await queue.work<PollJobData>("poll-connection", (data) => pollConnection(db, config, data));
+  await queue.work("scheduler-tick", () => schedulerTick(db, queue));
+  await queue.schedule("scheduler-tick", "* * * * *");
+  console.log("[worker] polling scheduler active");
 
   // Fedify's message queue consumer: inbox processing + outbound delivery.
   console.log("[worker] starting federation queue");

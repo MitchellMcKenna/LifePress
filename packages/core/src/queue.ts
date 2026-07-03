@@ -22,6 +22,15 @@ export interface JobQueue {
 export function createQueue(databaseUrl: string): JobQueue {
   const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss" });
   boss.on("error", (err) => console.error("[queue] pg-boss error", err));
+  const created = new Set<string>();
+
+  // pg-boss requires queues to exist before send/work/schedule; createQueue
+  // is an upsert, cached here to avoid a round-trip per send.
+  async function ensureQueue(name: string) {
+    if (created.has(name)) return;
+    await boss.createQueue(name);
+    created.add(name);
+  }
 
   return {
     async start() {
@@ -31,7 +40,7 @@ export function createQueue(databaseUrl: string): JobQueue {
       await boss.stop();
     },
     async send(name, data, opts) {
-      await boss.createQueue(name).catch(() => {});
+      await ensureQueue(name);
       await boss.send(name, data, {
         ...(opts?.singletonKey ? { singletonKey: opts.singletonKey } : {}),
         ...(opts?.startAfter !== undefined ? { startAfter: opts.startAfter } : {}),
@@ -40,7 +49,7 @@ export function createQueue(databaseUrl: string): JobQueue {
       });
     },
     async work<T extends object>(name: string, handler: (data: T) => Promise<void>) {
-      await boss.createQueue(name).catch(() => {});
+      await ensureQueue(name);
       await boss.work<T>(name, async (jobs: { data: T }[]) => {
         for (const job of jobs) {
           await handler(job.data);
@@ -48,7 +57,7 @@ export function createQueue(databaseUrl: string): JobQueue {
       });
     },
     async schedule(name, cron, data) {
-      await boss.createQueue(name).catch(() => {});
+      await ensureQueue(name);
       await boss.schedule(name, cron, data ?? {});
     },
   };
