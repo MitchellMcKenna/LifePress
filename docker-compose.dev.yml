@@ -1,0 +1,21 @@
+# Dev dependencies only — run the apps with `pnpm dev`.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lifepress
+      POSTGRES_PASSWORD: lifepress
+      POSTGRES_DB: lifepress
+    ports:
+      # 5433 to avoid clashing with a local Postgres on 5432
+      - "5433:5432"
+    volumes:
+      - pgdata-dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lifepress"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata-dev:

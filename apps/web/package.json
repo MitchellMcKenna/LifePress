@@ -1,0 +1,28 @@
+{
+  "name": "@lifepress/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "seed-owner": "tsx --env-file=../../.env src/scripts/seed-owner.ts",
+    "follow-test": "tsx --env-file=../../.env src/scripts/follow-test.ts"
+  },
+  "dependencies": {
+    "@fedify/fedify": "^2.3.1",
+    "@fedify/hono": "^2.3.1",
+    "@hono/node-server": "^1.14.0",
+    "@lifepress/core": "workspace:*",
+    "@lifepress/db": "workspace:*",
+    "@lifepress/federation": "workspace:*",
+    "@logtape/logtape": "^2.2.3",
+    "better-auth": "^1.6.23",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.12.27",
+    "postgres": "^3.4.9"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.0"
+  }
+}

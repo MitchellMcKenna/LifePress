@@ -1,3 +1,14 @@
+# v2 (TypeScript monorepo)
+node_modules/
+dist/
+.turbo/
+*.tsbuildinfo
+.env
+.env.local
+coverage/
+media-uploads/
+
+# v1 (legacy CodeIgniter — kept on master)
 */config/development
 */logs/log-*.php
 */logs/!index.html
@@ -5,4 +16,7 @@
 */cache/!index.html
 */config/config.php
 */config/database.php
+
+# OS / editors
 *.DS_Store
+.DS_Store

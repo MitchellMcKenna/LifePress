@@ -1,0 +1,21 @@
+{
+  "name": "@lifepress/federation",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fedify/fedify": "^2.3.1",
+    "@fedify/postgres": "^2.3.1",
+    "@js-temporal/polyfill": "^0.5.1",
+    "@lifepress/core": "workspace:*",
+    "@lifepress/db": "workspace:*",
+    "drizzle-orm": "^0.45.2",
+    "postgres": "^3.4.9"
+  }
+}

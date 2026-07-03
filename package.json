@@ -1,0 +1,34 @@
+{
+  "name": "lifepress",
+  "private": true,
+  "version": "2.0.0-dev",
+  "description": "LifePress — your activity stream across the internet, self-hosted and federated",
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@10.30.3",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "db:generate": "pnpm --filter @lifepress/db db:generate",
+    "db:migrate": "pnpm --filter @lifepress/db db:migrate"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.5.2",
+    "@types/node": "^22.20.0",
+    "turbo": "^2.10.3",
+    "typescript": "^5.9.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "@biomejs/biome",
+      "sharp"
+    ]
+  }
+}
