@@ -1,4 +1,5 @@
 import { registerBuiltinConnectors } from "@lifepress/connectors";
+import { createTokenBroker } from "@lifepress/core";
 import { loadConfig } from "@lifepress/core/config";
 import { createQueue } from "@lifepress/core/queue";
 import { createDb } from "@lifepress/db";
@@ -20,6 +21,7 @@ const { db } = createDb(config.DATABASE_URL);
 const sql = postgres(config.DATABASE_URL, { onnotice: () => {} });
 const fed = createLifepressFederation({ db, sql, config });
 const queue = createQueue(config.DATABASE_URL);
+const broker = createTokenBroker(config);
 
 const controller = new AbortController();
 
@@ -28,7 +30,9 @@ async function main() {
   await queue.start();
   console.log("[worker] pg-boss started");
 
-  await queue.work<PollJobData>("poll-connection", (data) => pollConnection(db, config, data));
+  await queue.work<PollJobData>("poll-connection", (data) =>
+    pollConnection(db, config, broker, data),
+  );
   await queue.work("scheduler-tick", () => schedulerTick(db, queue));
   await queue.schedule("scheduler-tick", "* * * * *");
   console.log("[worker] polling scheduler active");

@@ -12,6 +12,9 @@ const envSchema = z.object({
   SIGNUPS: z.enum(["open", "invite", "closed"]).default("closed"),
   MEDIA_DRIVER: z.enum(["local", "s3"]).default("local"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  // Optional per-service OAuth app credentials (connector connect flows)
+  STRAVA_CLIENT_ID: z.string().optional(),
+  STRAVA_CLIENT_SECRET: z.string().optional(),
 });
 
 export type Config = z.infer<typeof envSchema> & { publicHost: string };

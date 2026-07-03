@@ -6,10 +6,11 @@
 import { type ConnectionState, getConnector } from "@lifepress/connectors";
 import {
   type Config,
-  decryptSecretToString,
+  getFreshAccessToken,
   type IngestContext,
   publishItem,
   runIngestPipeline,
+  type TokenBroker,
 } from "@lifepress/core";
 import { connections, type Database } from "@lifepress/db";
 import { eq } from "drizzle-orm";
@@ -23,7 +24,12 @@ export interface PollJobData {
   connectionId: string;
 }
 
-export async function pollConnection(db: Database, config: Config, data: PollJobData) {
+export async function pollConnection(
+  db: Database,
+  config: Config,
+  broker: TokenBroker,
+  data: PollJobData,
+) {
   const [row] = await db
     .select()
     .from(connections)
@@ -52,10 +58,7 @@ export async function pollConnection(db: Database, config: Config, data: PollJob
     const result = await connector.poll({
       connection: state,
       fetch: globalThis.fetch,
-      getFreshToken: async () =>
-        row.accessTokenEnc
-          ? decryptSecretToString(row.accessTokenEnc, config.LIFEPRESS_SECRET)
-          : null,
+      getFreshToken: () => getFreshAccessToken(db, config, broker, row),
     });
 
     let createdCount = 0;
@@ -63,10 +66,7 @@ export async function pollConnection(db: Database, config: Config, data: PollJob
       userId: row.userId,
       connectionId: row.id,
       service: row.service,
-      filters: (state.config.filters ?? {}) as Record<string, unknown> satisfies Record<
-        string,
-        unknown
-      >,
+      filters: (state.config.filters ?? {}) as Record<string, unknown>,
     };
     for (const entry of result.entries) {
       try {
