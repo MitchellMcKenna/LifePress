@@ -24,6 +24,7 @@
     "@tanstack/react-query": "^5.101.2",
     "better-auth": "^1.6.23",
     "drizzle-orm": "^0.45.2",
+    "feedsmith": "^2.9.4",
     "hono": "^4.12.27",
     "postgres": "^3.4.9",
     "react": "^19.2.7",

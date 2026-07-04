@@ -1,5 +1,5 @@
-import { type Database, items } from "@lifepress/db";
-import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
+import { type Database, items, itemTags, tags } from "@lifepress/db";
+import { and, desc, eq, exists, isNull, lt, or } from "drizzle-orm";
 import type { TimelineItem } from "./pages.ts";
 
 const PAGE_SIZE = 20;
@@ -7,6 +7,7 @@ const PAGE_SIZE = 20;
 export interface TimelineQuery {
   before?: string | undefined; // cursor: "<publishedAtMs>_<id>"
   service?: string | undefined;
+  tag?: string | undefined; // tag slug
 }
 
 export async function getTimeline(
@@ -20,6 +21,17 @@ export async function getTimeline(
     isNull(items.deletedAt),
   ];
   if (query.service) conditions.push(eq(items.service, query.service));
+  if (query.tag) {
+    conditions.push(
+      exists(
+        db
+          .select({ one: itemTags.itemId })
+          .from(itemTags)
+          .innerJoin(tags, eq(itemTags.tagId, tags.id))
+          .where(and(eq(itemTags.itemId, items.id), eq(tags.slug, query.tag))),
+      ),
+    );
+  }
 
   if (query.before) {
     const [ms, id] = query.before.split("_");

@@ -71,6 +71,11 @@ export interface PollResult {
    * (e.g. GitHub's X-Poll-Interval header).
    */
   minIntervalS?: number;
+  /**
+   * Optional keys to merge into the connection's config (e.g. caching a
+   * resolved account id so later polls skip a lookup).
+   */
+  configPatch?: Record<string, unknown>;
 }
 
 /** A connector's translation of one RawEntry into LifePress's domain. */

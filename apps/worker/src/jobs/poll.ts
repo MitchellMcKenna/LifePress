@@ -96,6 +96,9 @@ export async function pollConnection(
         etag: result.etag !== undefined ? result.etag : row.etag,
         lastModified: result.lastModified !== undefined ? result.lastModified : row.lastModified,
         cursor: result.cursor !== undefined ? result.cursor : row.cursor,
+        ...(result.configPatch
+          ? { config: { ...(state.config ?? {}), ...result.configPatch } }
+          : {}),
         pollIntervalS: nextInterval,
         nextPollAt: new Date(now.getTime() + nextInterval * 1000),
         lastPolledAt: now,

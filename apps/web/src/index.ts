@@ -15,6 +15,7 @@ import postgres from "postgres";
 import { createApi } from "./api/index.ts";
 import { createAuth } from "./auth.ts";
 import { createConnectRoutes } from "./connect.ts";
+import { siteRss } from "./feed.ts";
 import { configureLogging } from "./logging.ts";
 import { itemPage, type ProfileData, profilePage } from "./pages.ts";
 import { getItemByPublicId, getTimeline } from "./timeline.ts";
@@ -89,7 +90,7 @@ function usernameFrom(c: Context): string | null {
   return c.req.param("handle")?.slice(1) ?? null;
 }
 
-async function renderTimeline(c: Context, service?: string) {
+async function renderTimeline(c: Context, filter: { service?: string; tag?: string } = {}) {
   const username = usernameFrom(c);
   if (!username) return c.notFound();
   const profile = await loadProfile(username);
@@ -97,20 +98,37 @@ async function renderTimeline(c: Context, service?: string) {
   if (!profile || !userId) return c.notFound();
   const { items, nextCursor } = await getTimeline(db, userId, {
     before: c.req.query("before"),
-    service,
+    ...filter,
   });
   c.header("Cache-Control", "public, max-age=60");
   return c.html(
     profilePage(profile, items, {
       nextCursor,
-      ...(service ? { filterService: service } : {}),
+      ...(filter.service ? { filterService: filter.service } : {}),
+      ...(filter.tag ? { filterService: `#${filter.tag}` } : {}),
     }),
   );
 }
 
 app.get(`/:handle{${HANDLE}}`, (c) => renderTimeline(c));
 
-app.get(`/:handle{${HANDLE}}/service/:service`, (c) => renderTimeline(c, c.req.param("service")));
+app.get(`/:handle{${HANDLE}}/service/:service`, (c) =>
+  renderTimeline(c, { service: c.req.param("service") }),
+);
+
+app.get(`/:handle{${HANDLE}}/tag/:tag`, (c) => renderTimeline(c, { tag: c.req.param("tag") }));
+
+app.get(`/:handle{${HANDLE}}/feed.xml`, async (c) => {
+  const username = usernameFrom(c);
+  if (!username) return c.notFound();
+  const profile = await loadProfile(username);
+  const userId = await userIdFor(username);
+  if (!profile || !userId) return c.notFound();
+  const { items } = await getTimeline(db, userId, {});
+  c.header("Cache-Control", "public, max-age=300");
+  c.header("Content-Type", "application/rss+xml; charset=utf-8");
+  return c.body(siteRss(profile, items, config.PUBLIC_URL));
+});
 
 app.get(`/:handle{${HANDLE}}/items/:publicId`, async (c) => {
   const username = usernameFrom(c);

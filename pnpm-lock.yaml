@@ -59,6 +59,9 @@ importers:
       drizzle-orm:
         specifier: ^0.45.2
         version: 0.45.2(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(kysely@0.29.2)(pg@8.22.0)(postgres@3.4.9)
+      feedsmith:
+        specifier: ^2.9.4
+        version: 2.9.4
       hono:
         specifier: ^4.12.27
         version: 4.12.27

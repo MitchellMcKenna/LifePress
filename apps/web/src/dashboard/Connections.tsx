@@ -147,27 +147,35 @@ interface ServiceInfo {
   connectable: boolean;
 }
 
-const CONFIG_FIELDS: Record<string, { key: string; label: string; placeholder: string }> = {
-  rss: { key: "feed_url", label: "Feed URL", placeholder: "https://example.com/feed.xml" },
-  github: { key: "username", label: "GitHub username", placeholder: "octocat" },
+const CONFIG_FIELDS: Record<string, Array<{ key: string; label: string; placeholder: string }>> = {
+  rss: [{ key: "feed_url", label: "Feed URL", placeholder: "https://example.com/feed.xml" }],
+  github: [{ key: "username", label: "GitHub username", placeholder: "octocat" }],
+  mastodon: [
+    { key: "instance", label: "Instance", placeholder: "mastodon.social" },
+    { key: "handle", label: "Handle (without @)", placeholder: "mitch" },
+  ],
+  bluesky: [{ key: "handle", label: "Handle", placeholder: "mitch.bsky.social" }],
 };
 
 function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded: () => void }) {
   const [service, setService] = useState("rss");
-  const [configValue, setConfigValue] = useState("");
+  const [configValues, setConfigValues] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const selected = services.find((s) => s.service === service);
-  const field = CONFIG_FIELDS[service];
+  const fields = CONFIG_FIELDS[service] ?? [];
 
   const add = useMutation({
     mutationFn: async () => {
+      const config = Object.fromEntries(
+        fields.map((f) => [f.key, configValues[f.key] ?? ""]).filter(([, v]) => v !== ""),
+      );
       const res = await api.connections.$post({
         json: {
           service,
           ...(displayName ? { displayName } : {}),
-          config: field ? { [field.key]: configValue } : {},
+          config,
         },
       });
       if (!res.ok) {
@@ -219,16 +227,17 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
             add.mutate();
           }}
         >
-          {field && (
+          {fields.map((f) => (
             <input
+              key={`${service}-${f.key}`}
               className={input}
-              placeholder={field.placeholder}
-              aria-label={field.label}
-              value={configValue}
-              onChange={(e) => setConfigValue(e.target.value)}
+              placeholder={f.placeholder}
+              aria-label={f.label}
+              value={configValues[f.key] ?? ""}
+              onChange={(e) => setConfigValues((v) => ({ ...v, [f.key]: e.target.value }))}
               required
             />
-          )}
+          ))}
           <input
             className={input}
             placeholder="Label (optional)"
