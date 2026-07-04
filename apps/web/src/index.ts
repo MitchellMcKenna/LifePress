@@ -1,5 +1,10 @@
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { federation as fedifyMiddleware } from "@fedify/hono";
 import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { registerBuiltinConnectors } from "@lifepress/connectors";
+import { createTokenBroker } from "@lifepress/core";
 import { loadConfig } from "@lifepress/core/config";
 import { createDb, followers, users } from "@lifepress/db";
 import { runMigrations } from "@lifepress/db/migrate";
@@ -7,7 +12,9 @@ import { createLifepressFederation, type FedContextData } from "@lifepress/feder
 import { count, eq } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import postgres from "postgres";
+import { createApi } from "./api/index.ts";
 import { createAuth } from "./auth.ts";
+import { createConnectRoutes } from "./connect.ts";
 import { configureLogging } from "./logging.ts";
 import { itemPage, type ProfileData, profilePage } from "./pages.ts";
 import { getItemByPublicId, getTimeline } from "./timeline.ts";
@@ -15,10 +22,12 @@ import { getItemByPublicId, getTimeline } from "./timeline.ts";
 const config = loadConfig();
 await configureLogging(config.LOG_LEVEL === "debug" ? "debug" : "info");
 await runMigrations(config.DATABASE_URL);
+registerBuiltinConnectors();
 const { db } = createDb(config.DATABASE_URL);
 const sql = postgres(config.DATABASE_URL, { onnotice: () => {} });
 const fed = createLifepressFederation({ db, sql, config });
 const auth = createAuth(db, config);
+const broker = createTokenBroker(config);
 
 const app = new Hono();
 
@@ -28,6 +37,26 @@ app.use(fedifyMiddleware<FedContextData, Context>(fed, () => null));
 app.get("/healthz", (c) => c.json({ ok: true }));
 
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+
+// Dashboard API + OAuth connect flows
+app.route("/api/v1", createApi(db, auth, config, broker));
+app.route("/", createConnectRoutes(db, auth, config, broker));
+
+// Dashboard SPA (vite build output; run `pnpm --filter @lifepress/web build:app`)
+const DIST_APP = new URL("../dist-app", import.meta.url).pathname;
+if (existsSync(DIST_APP)) {
+  app.use(
+    "/app/*",
+    serveStatic({ root: "./dist-app", rewriteRequestPath: (p) => p.replace(/^\/app/, "") }),
+  );
+  const indexHtml = await readFile(`${DIST_APP}/index.html`, "utf8");
+  app.get("/app", (c) => c.html(indexHtml));
+  app.get("/app/*", (c) => c.html(indexHtml));
+} else {
+  app.get("/app/*", (c) =>
+    c.text("Dashboard not built. Run: pnpm --filter @lifepress/web build:app", 503),
+  );
+}
 
 const HANDLE = "@[a-zA-Z0-9_.-]+";
 

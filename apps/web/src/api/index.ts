@@ -1,0 +1,158 @@
+/**
+ * Dashboard JSON API. Session-guarded; typed end-to-end via hono/client.
+ */
+import { zValidator } from "@hono/zod-validator";
+import { listConnectors } from "@lifepress/connectors";
+import type { Config, TokenBroker } from "@lifepress/core";
+import { connections, type Database, users } from "@lifepress/db";
+import { and, count, desc, eq } from "drizzle-orm";
+import { Hono } from "hono";
+import { z } from "zod";
+import type { Auth } from "../auth.ts";
+
+interface ApiEnv {
+  Variables: {
+    userId: string;
+  };
+}
+
+export function createApi(db: Database, auth: Auth, config: Config, broker: TokenBroker) {
+  const api = new Hono<ApiEnv>()
+    // --- session guard (everything below requires a logged-in user) ---
+    .use(async (c, next) => {
+      const session = await auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return c.json({ error: "unauthorized" }, 401);
+      c.set("userId", session.user.id);
+      await next();
+    })
+
+    .get("/me", async (c) => {
+      const [user] = await db
+        .select({
+          id: users.id,
+          username: users.username,
+          name: users.name,
+          email: users.email,
+          isOwner: users.isOwner,
+        })
+        .from(users)
+        .where(eq(users.id, c.get("userId")))
+        .limit(1);
+      return c.json({ user: user ?? null });
+    })
+
+    // --- services available for "add connection" ---
+    .get("/services", (c) => {
+      return c.json({
+        services: listConnectors().map((conn) => ({
+          service: conn.service,
+          displayName: conn.displayName,
+          auth: conn.auth,
+          // oauth services are connectable only when app credentials are configured
+          connectable: conn.auth !== "oauth2" || broker.has(conn.service),
+        })),
+      });
+    })
+
+    // --- connections CRUD ---
+    .get("/connections", async (c) => {
+      const rows = await db
+        .select({
+          id: connections.id,
+          service: connections.service,
+          displayName: connections.displayName,
+          config: connections.config,
+          status: connections.status,
+          pollIntervalS: connections.pollIntervalS,
+          nextPollAt: connections.nextPollAt,
+          lastPolledAt: connections.lastPolledAt,
+          lastSuccessAt: connections.lastSuccessAt,
+          errorCount: connections.errorCount,
+          lastError: connections.lastError,
+          createdAt: connections.createdAt,
+        })
+        .from(connections)
+        .where(eq(connections.userId, c.get("userId")))
+        .orderBy(desc(connections.createdAt));
+      return c.json({ connections: rows });
+    })
+
+    .post(
+      "/connections",
+      zValidator(
+        "json",
+        z.object({
+          service: z.string().min(1),
+          displayName: z.string().min(1).max(120).optional(),
+          config: z.record(z.string(), z.unknown()).default({}),
+        }),
+      ),
+      async (c) => {
+        const body = c.req.valid("json");
+        const connector = listConnectors().find((x) => x.service === body.service);
+        if (!connector) return c.json({ error: `unknown service "${body.service}"` }, 400);
+        if (connector.auth === "oauth2") {
+          return c.json({ error: "oauth services connect via /auth/connect/:service" }, 400);
+        }
+        const parsed = connector.configSchema.safeParse(body.config);
+        if (!parsed.success) {
+          return c.json({ error: "invalid config", issues: parsed.error.issues }, 400);
+        }
+        const [created] = await db
+          .insert(connections)
+          .values({
+            userId: c.get("userId"),
+            service: body.service,
+            displayName: body.displayName ?? connector.displayName,
+            config: parsed.data as Record<string, unknown>,
+            status: "active",
+            nextPollAt: new Date(),
+          })
+          .returning({ id: connections.id });
+        return c.json({ id: created?.id }, 201);
+      },
+    )
+
+    .patch(
+      "/connections/:id",
+      zValidator(
+        "json",
+        z.object({
+          action: z.enum(["pause", "resume", "poll-now"]),
+        }),
+      ),
+      async (c) => {
+        const { action } = c.req.valid("json");
+        const where = and(
+          eq(connections.id, c.req.param("id")),
+          eq(connections.userId, c.get("userId")),
+        );
+        const patch =
+          action === "pause"
+            ? { status: "paused" as const }
+            : action === "resume"
+              ? { status: "active" as const, errorCount: 0, lastError: null }
+              : { nextPollAt: new Date(), status: "active" as const };
+        const updated = await db
+          .update(connections)
+          .set({ ...patch, updatedAt: new Date() })
+          .where(where)
+          .returning({ id: connections.id });
+        if (updated.length === 0) return c.json({ error: "not found" }, 404);
+        return c.json({ ok: true });
+      },
+    )
+
+    .delete("/connections/:id", async (c) => {
+      const deleted = await db
+        .delete(connections)
+        .where(and(eq(connections.id, c.req.param("id")), eq(connections.userId, c.get("userId"))))
+        .returning({ id: connections.id });
+      if (deleted.length === 0) return c.json({ error: "not found" }, 404);
+      return c.json({ ok: true });
+    });
+
+  return api;
+}
+
+export type Api = ReturnType<typeof createApi>;

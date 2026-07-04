@@ -5,24 +5,38 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p src/dashboard --noEmit",
     "seed-owner": "tsx --env-file=../../.env src/scripts/seed-owner.ts",
-    "follow-test": "tsx --env-file=../../.env src/scripts/follow-test.ts"
+    "follow-test": "tsx --env-file=../../.env src/scripts/follow-test.ts",
+    "build:app": "vite build",
+    "dev:app": "vite"
   },
   "dependencies": {
     "@fedify/fedify": "^2.3.1",
     "@fedify/hono": "^2.3.1",
     "@hono/node-server": "^1.14.0",
+    "@hono/zod-validator": "^0.8.0",
+    "@lifepress/connectors": "workspace:*",
     "@lifepress/core": "workspace:*",
     "@lifepress/db": "workspace:*",
     "@lifepress/federation": "workspace:*",
     "@logtape/logtape": "^2.2.3",
+    "@tanstack/react-query": "^5.101.2",
     "better-auth": "^1.6.23",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.12.27",
-    "postgres": "^3.4.9"
+    "postgres": "^3.4.9",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
-    "tsx": "^4.23.0"
+    "@tailwindcss/vite": "^4.3.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.3",
+    "tailwindcss": "^4.3.2",
+    "tsx": "^4.23.0",
+    "vite": "^8.1.3"
   }
 }

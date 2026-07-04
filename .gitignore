@@ -2,6 +2,7 @@
 node_modules/
 dist/
 .turbo/
+dist-app/
 *.tsbuildinfo
 .env
 .env.local
