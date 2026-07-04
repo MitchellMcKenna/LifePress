@@ -5,7 +5,7 @@
  */
 
 import { connections, type Database } from "@lifepress/db";
-import { Strava } from "arctic";
+import { Google, Reddit, Strava } from "arctic";
 import { eq } from "drizzle-orm";
 import type { Config } from "./config.ts";
 import { decryptSecretToString, encryptSecret } from "./crypto.ts";
@@ -18,8 +18,10 @@ export interface TokenSet {
 
 export interface OAuthProvider {
   service: string;
-  createAuthorizationURL(state: string): URL;
-  exchangeCode(code: string): Promise<TokenSet>;
+  /** PKCE providers (Google) require a code verifier on both legs */
+  usesPkce: boolean;
+  createAuthorizationURL(state: string, codeVerifier: string): URL;
+  exchangeCode(code: string, codeVerifier: string): Promise<TokenSet>;
   refresh(refreshToken: string): Promise<TokenSet>;
 }
 
@@ -36,10 +38,55 @@ export function createTokenBroker(config: Config): TokenBroker {
     );
     broker.set("strava", {
       service: "strava",
+      usesPkce: false,
       createAuthorizationURL: (state) =>
         strava.createAuthorizationURL(state, ["activity:read_all"]),
       exchangeCode: async (code) => toTokenSet(await strava.validateAuthorizationCode(code)),
       refresh: async (refreshToken) => toTokenSet(await strava.refreshAccessToken(refreshToken)),
+    });
+  }
+
+  if (config.GOOGLE_CLIENT_ID && config.GOOGLE_CLIENT_SECRET) {
+    const google = new Google(
+      config.GOOGLE_CLIENT_ID,
+      config.GOOGLE_CLIENT_SECRET,
+      `${config.PUBLIC_URL}/auth/connect/youtube/callback`,
+    );
+    broker.set("youtube", {
+      service: "youtube",
+      usesPkce: true,
+      createAuthorizationURL: (state, codeVerifier) => {
+        const url = google.createAuthorizationURL(state, codeVerifier, [
+          "https://www.googleapis.com/auth/youtube.readonly",
+        ]);
+        // offline access is required for a refresh token
+        url.searchParams.set("access_type", "offline");
+        url.searchParams.set("prompt", "consent");
+        return url;
+      },
+      exchangeCode: async (code, codeVerifier) =>
+        toTokenSet(await google.validateAuthorizationCode(code, codeVerifier)),
+      refresh: async (refreshToken) => toTokenSet(await google.refreshAccessToken(refreshToken)),
+    });
+  }
+
+  if (config.REDDIT_CLIENT_ID && config.REDDIT_CLIENT_SECRET) {
+    const reddit = new Reddit(
+      config.REDDIT_CLIENT_ID,
+      config.REDDIT_CLIENT_SECRET,
+      `${config.PUBLIC_URL}/auth/connect/reddit/callback`,
+    );
+    broker.set("reddit", {
+      service: "reddit",
+      usesPkce: false,
+      createAuthorizationURL: (state) => {
+        const url = reddit.createAuthorizationURL(state, ["identity", "history", "read"]);
+        // without duration=permanent Reddit issues no refresh token
+        url.searchParams.set("duration", "permanent");
+        return url;
+      },
+      exchangeCode: async (code) => toTokenSet(await reddit.validateAuthorizationCode(code)),
+      refresh: async (refreshToken) => toTokenSet(await reddit.refreshAccessToken(refreshToken)),
     });
   }
 

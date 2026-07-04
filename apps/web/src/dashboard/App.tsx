@@ -4,6 +4,7 @@ import { Composer } from "./Composer.tsx";
 import { Connections } from "./Connections.tsx";
 import { Items } from "./Items.tsx";
 import { Login } from "./Login.tsx";
+import { Settings } from "./Settings.tsx";
 
 export function App() {
   const session = useQuery({
@@ -43,6 +44,7 @@ export function App() {
             <Composer />
             <Connections />
             <Items />
+            <Settings />
           </div>
         ) : (
           <Login onAuthed={() => session.refetch()} />

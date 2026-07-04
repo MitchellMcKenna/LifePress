@@ -23,6 +23,7 @@
     "@lifepress/federation": "workspace:*",
     "@logtape/logtape": "^2.2.3",
     "@tanstack/react-query": "^5.101.2",
+    "arctic": "^3.7.0",
     "better-auth": "^1.6.23",
     "blurhash": "^2.0.5",
     "drizzle-orm": "^0.45.2",

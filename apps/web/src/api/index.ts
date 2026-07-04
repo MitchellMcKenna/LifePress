@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { Auth } from "../auth.ts";
 import { type MediaStorage, processImage } from "../media.ts";
 import { createPost } from "../posts.ts";
+import { listThemes, THEMES } from "../themes/index.ts";
 
 interface ApiEnv {
   Variables: {
@@ -46,12 +47,51 @@ export function createApi(
           name: users.name,
           email: users.email,
           isOwner: users.isOwner,
+          settings: users.settings,
         })
         .from(users)
         .where(eq(users.id, c.get("userId")))
         .limit(1);
-      return c.json({ user: user ?? null });
+      return c.json({ user: user ?? null, themes: listThemes() });
     })
+
+    .patch(
+      "/me",
+      zValidator(
+        "json",
+        z.object({
+          theme: z.string().optional(),
+          name: z.string().max(120).optional(),
+          bio: z.string().max(1000).optional(),
+        }),
+      ),
+      async (c) => {
+        const body = c.req.valid("json");
+        if (body.theme && !THEMES[body.theme]) return c.json({ error: "unknown theme" }, 400);
+        const [me] = await db
+          .select({ settings: users.settings })
+          .from(users)
+          .where(eq(users.id, c.get("userId")))
+          .limit(1);
+        await db
+          .update(users)
+          .set({
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(body.bio !== undefined ? { bio: body.bio } : {}),
+            ...(body.theme
+              ? {
+                  settings: {
+                    ...((me?.settings ?? {}) as Record<string, unknown>),
+                    theme: body.theme,
+                  },
+                }
+              : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, c.get("userId")));
+        return c.json({ ok: true });
+      },
+    )
 
     // --- services available for "add connection" ---
     .get("/services", (c) => {

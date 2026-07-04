@@ -155,6 +155,7 @@ const CONFIG_FIELDS: Record<string, Array<{ key: string; label: string; placehol
     { key: "handle", label: "Handle (without @)", placeholder: "mitch" },
   ],
   bluesky: [{ key: "handle", label: "Handle", placeholder: "mitch.bsky.social" }],
+  hackernews: [{ key: "username", label: "HN username", placeholder: "pg" }],
 };
 
 function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded: () => void }) {

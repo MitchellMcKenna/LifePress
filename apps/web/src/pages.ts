@@ -10,6 +10,7 @@ export interface ProfileData {
   bio: string | null;
   host: string;
   followerCount: number;
+  themeCss: string;
 }
 
 export interface TimelineItem {
@@ -32,10 +33,12 @@ const SERVICE_ICONS: Record<string, string> = {
   mastodon: "🐘",
   bluesky: "🦋",
   letterboxd: "🎬",
+  hackernews: "🟧",
+  reddit: "👽",
   native: "✏️",
 };
 
-export function layout(title: string, body: unknown) {
+export function layout(title: string, body: unknown, themeCss: string) {
   return html`<!doctype html>
     <html lang="en">
       <head>
@@ -43,20 +46,7 @@ export function layout(title: string, body: unknown) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>${title}</title>
         <style>
-          :root { color-scheme: light dark; --muted: #71717a; --line: color-mix(in srgb, currentColor 14%, transparent); }
-          body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.6; }
-          a { color: inherit; }
-          .handle, .meta { color: var(--muted); }
-          .meta { font-size: 0.85rem; }
-          .empty { color: var(--muted); font-style: italic; margin-top: 2rem; }
-          article.item { border-top: 1px solid var(--line); padding: 1rem 0; }
-          article.item h3 { margin: 0 0 0.25rem; font-size: 1.05rem; }
-          article.item .body { margin: 0.25rem 0; }
-          article.item .body img { max-width: 100%; height: auto; border-radius: 6px; }
-          article.item img.lead { max-width: 100%; height: auto; border-radius: 6px; margin-top: 0.5rem; }
-          nav.pager { margin: 1.5rem 0; }
-          header.profile { margin-bottom: 1.5rem; }
-          header.profile h1 { margin-bottom: 0.1rem; }
+          ${raw(themeCss)}
         </style>
       </head>
       <body>
@@ -112,6 +102,7 @@ export function profilePage(
           ? html`<nav class="pager"><a href="?before=${opts.nextCursor}">Older →</a></nav>`
           : ""
       }`,
+    p.themeCss,
   );
 }
 
@@ -122,5 +113,6 @@ export function itemPage(p: ProfileData, item: TimelineItem) {
         <p class="handle"><a href="/@${p.username}">← ${p.name ?? p.username}</a></p>
       </header>
       ${itemCard(item, p.username)}`,
+    p.themeCss,
   );
 }

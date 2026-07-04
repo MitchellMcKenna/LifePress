@@ -15,6 +15,10 @@ const envSchema = z.object({
   // Optional per-service OAuth app credentials (connector connect flows)
   STRAVA_CLIENT_ID: z.string().optional(),
   STRAVA_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  REDDIT_CLIENT_ID: z.string().optional(),
+  REDDIT_CLIENT_SECRET: z.string().optional(),
 });
 
 export type Config = z.infer<typeof envSchema> & { publicHost: string };

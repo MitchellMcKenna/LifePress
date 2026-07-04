@@ -20,6 +20,7 @@ import { siteRss } from "./feed.ts";
 import { configureLogging } from "./logging.ts";
 import { createLocalStorage } from "./media.ts";
 import { itemPage, type ProfileData, profilePage } from "./pages.ts";
+import { getTheme } from "./themes/index.ts";
 import { getItemByPublicId, getTimeline } from "./timeline.ts";
 
 const config = loadConfig();
@@ -113,6 +114,7 @@ async function loadProfile(username: string): Promise<ProfileData | null> {
     bio: user.bio,
     host: config.publicHost,
     followerCount: fc?.value ?? 0,
+    themeCss: getTheme(user.settings).css,
   };
 }
 
