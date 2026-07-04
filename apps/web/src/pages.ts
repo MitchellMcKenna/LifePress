@@ -79,9 +79,10 @@ function itemCard(item: TimelineItem, username: string) {
       : item.summaryHtml && item.service !== "github"
         ? html`<div class="body">${raw(item.summaryHtml)}</div>`
         : "";
+  const showLeadImage = item.imageUrl && (item.title || item.verb === "photo");
   return html`<article class="item">
     ${headline} ${body}
-    ${item.imageUrl && item.title ? html`<img class="lead" src="${item.imageUrl}" alt="" loading="lazy" />` : ""}
+    ${showLeadImage ? html`<img class="lead" src="${item.imageUrl}" alt="" loading="lazy" />` : ""}
     <p class="meta">
       <a href="${permalink}">${date}</a> · ${item.verb} · via
       <a href="/@${username}/service/${item.service}">${item.service}</a>

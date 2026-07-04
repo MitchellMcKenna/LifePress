@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
 import { federation as fedifyMiddleware } from "@fedify/hono";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -17,6 +18,7 @@ import { createAuth } from "./auth.ts";
 import { createConnectRoutes } from "./connect.ts";
 import { siteRss } from "./feed.ts";
 import { configureLogging } from "./logging.ts";
+import { createLocalStorage } from "./media.ts";
 import { itemPage, type ProfileData, profilePage } from "./pages.ts";
 import { getItemByPublicId, getTimeline } from "./timeline.ts";
 
@@ -31,6 +33,8 @@ const auth = createAuth(db, config);
 const broker = createTokenBroker(config);
 const queue = createQueue(config.DATABASE_URL);
 await queue.start();
+const MEDIA_DIR = new URL("../../../media-uploads", import.meta.url).pathname;
+const storage = createLocalStorage(MEDIA_DIR);
 
 const app = new Hono();
 
@@ -42,8 +46,17 @@ app.get("/healthz", (c) => c.json({ ok: true }));
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
 // Dashboard API + OAuth connect flows
-app.route("/api/v1", createApi(db, auth, config, broker, queue));
+app.route("/api/v1", createApi(db, auth, config, broker, queue, storage));
 app.route("/", createConnectRoutes(db, auth, config, broker));
+
+// Uploaded media (local driver); root must be cwd-relative for serveStatic
+app.use(
+  "/media/*",
+  serveStatic({
+    root: relative(process.cwd(), MEDIA_DIR) || ".",
+    rewriteRequestPath: (p) => p.replace(/^\/media/, ""),
+  }),
+);
 
 // Dashboard SPA (vite build output; run `pnpm --filter @lifepress/web build:app`)
 const DIST_APP = new URL("../dist-app", import.meta.url).pathname;

@@ -4,11 +4,13 @@
 import { zValidator } from "@hono/zod-validator";
 import { listConnectors } from "@lifepress/connectors";
 import type { Config, JobQueue, TokenBroker } from "@lifepress/core";
-import { connections, type Database, items, users } from "@lifepress/db";
+import { connections, type Database, items, media, users } from "@lifepress/db";
 import { and, count, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Auth } from "../auth.ts";
+import { type MediaStorage, processImage } from "../media.ts";
+import { createPost } from "../posts.ts";
 
 interface ApiEnv {
   Variables: {
@@ -16,12 +18,15 @@ interface ApiEnv {
   };
 }
 
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+
 export function createApi(
   db: Database,
   auth: Auth,
   config: Config,
   broker: TokenBroker,
   queue: JobQueue,
+  storage: MediaStorage,
 ) {
   const api = new Hono<ApiEnv>()
     // --- session guard (everything below requires a logged-in user) ---
@@ -203,6 +208,62 @@ export function createApi(
           await queue.send("federate-delete", { itemId: id }, { singletonKey: `fd-${id}` });
         }
         return c.json({ ok: true });
+      },
+    )
+
+    // --- media upload ---
+    .post("/media", async (c) => {
+      const body = await c.req.parseBody();
+      const file = body.file;
+      if (!(file instanceof File)) return c.json({ error: "multipart 'file' required" }, 400);
+      if (!file.type.startsWith("image/")) return c.json({ error: "images only (for now)" }, 415);
+      if (file.size > MAX_UPLOAD_BYTES) return c.json({ error: "file too large (15MB max)" }, 413);
+      const alt = typeof body.alt === "string" ? body.alt : null;
+
+      const stored = await processImage(storage, Buffer.from(await file.arrayBuffer()));
+      const [row] = await db
+        .insert(media)
+        .values({
+          userId: c.get("userId"),
+          storageKey: stored.storageKey,
+          url: stored.url,
+          mime: stored.mime,
+          width: stored.width,
+          height: stored.height,
+          sizeBytes: stored.sizeBytes,
+          blurhash: stored.blurhash,
+          alt,
+        })
+        .returning({ id: media.id, url: media.url });
+      return c.json({ media: row }, 201);
+    })
+
+    // --- native posts (composer) ---
+    .post(
+      "/posts",
+      zValidator(
+        "json",
+        z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("note"), text: z.string().min(1).max(10_000) }),
+          z.object({
+            kind: z.literal("link"),
+            url: z.url(),
+            text: z.string().max(10_000).optional(),
+          }),
+          z.object({
+            kind: z.literal("photo"),
+            text: z.string().max(10_000).optional(),
+            mediaIds: z.array(z.uuid()).min(1).max(4),
+          }),
+        ]),
+      ),
+      async (c) => {
+        try {
+          const result = await createPost(db, queue, c.get("userId"), c.req.valid("json"));
+          return c.json(result, 201);
+        } catch (err) {
+          return c.json({ error: err instanceof Error ? err.message : "post failed" }, 400);
+        }
       },
     );
 

@@ -24,12 +24,17 @@
     "@logtape/logtape": "^2.2.3",
     "@tanstack/react-query": "^5.101.2",
     "better-auth": "^1.6.23",
+    "blurhash": "^2.0.5",
     "drizzle-orm": "^0.45.2",
     "feedsmith": "^2.9.4",
     "hono": "^4.12.27",
+    "marked": "^18.0.5",
     "postgres": "^3.4.9",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
+    "sharp": "^0.35.3",
+    "ulidx": "^2.4.1",
+    "unfurl.js": "^6.4.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

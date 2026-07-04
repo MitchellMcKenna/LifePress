@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { authClient } from "./api.ts";
+import { Composer } from "./Composer.tsx";
 import { Connections } from "./Connections.tsx";
 import { Items } from "./Items.tsx";
 import { Login } from "./Login.tsx";
@@ -39,6 +40,7 @@ export function App() {
         </header>
         {session.data ? (
           <div className="space-y-6">
+            <Composer />
             <Connections />
             <Items />
           </div>
