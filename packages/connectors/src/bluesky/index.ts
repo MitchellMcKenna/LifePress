@@ -3,13 +3,29 @@
  * required. Config: handle (e.g. "mitch.bsky.social" or a custom domain).
  */
 import { z } from "zod";
-import type { Connector, NormalizedItem, RawEntry } from "../types.ts";
+import { renderForLimit } from "../crosspost.ts";
+import type { Connector, NormalizedItem, PublishResult, RawEntry } from "../types.ts";
 
 const configSchema = z.object({
   handle: z.string().min(3),
 });
 
 const APPVIEW = "https://public.api.bsky.app";
+const PDS = "https://bsky.social";
+
+/** Byte-offset facet so the trailing canonical link is clickable. */
+function linkFacets(text: string, url: string) {
+  const idx = text.lastIndexOf(url);
+  if (idx < 0) return [];
+  const enc = new TextEncoder();
+  const byteStart = enc.encode(text.slice(0, idx)).length;
+  return [
+    {
+      index: { byteStart, byteEnd: byteStart + enc.encode(url).length },
+      features: [{ $type: "app.bsky.richtext.facet#link", uri: url }],
+    },
+  ];
+}
 
 interface BskyFeedItem {
   post: {
@@ -103,5 +119,63 @@ export const blueskyConnector: Connector = {
       imageUrl: image?.thumb ?? image?.fullsize ?? null,
       tags: [],
     };
+  },
+
+  /**
+   * POSSE to Bluesky. The connection's stored credential is an app password;
+   * a session is created per publish (fine at personal scale).
+   */
+  async publish(ctx, post): Promise<PublishResult> {
+    const { handle } = configSchema.parse(ctx.connection.config);
+    const appPassword = await ctx.getFreshToken();
+    if (!appPassword) throw new Error("Bluesky connection has no app password for crossposting");
+
+    const sessionRes = await ctx.fetch(`${PDS}/xrpc/com.atproto.server.createSession`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ identifier: handle, password: appPassword }),
+    });
+    if (!sessionRes.ok) throw new Error(`Bluesky session failed: HTTP ${sessionRes.status}`);
+    const session = (await sessionRes.json()) as { accessJwt: string; did: string };
+    const auth = { authorization: `Bearer ${session.accessJwt}` };
+
+    const images: Array<{ alt: string; image: unknown }> = [];
+    for (const img of post.images.slice(0, 4)) {
+      const src = await ctx.fetch(img.url);
+      if (!src.ok) continue;
+      const bytes = await src.arrayBuffer();
+      const upload = await ctx.fetch(`${PDS}/xrpc/com.atproto.repo.uploadBlob`, {
+        method: "POST",
+        headers: { ...auth, "content-type": src.headers.get("content-type") ?? "image/webp" },
+        body: bytes,
+      });
+      if (!upload.ok) throw new Error(`Bluesky blob upload failed: HTTP ${upload.status}`);
+      images.push({
+        alt: img.alt ?? "",
+        image: ((await upload.json()) as { blob: unknown }).blob,
+      });
+    }
+
+    const { text, linked } = renderForLimit(post, 300);
+    const record: Record<string, unknown> = {
+      $type: "app.bsky.feed.post",
+      text,
+      createdAt: new Date().toISOString(),
+      ...(linked ? { facets: linkFacets(text, post.canonicalUrl) } : {}),
+      ...(images.length ? { embed: { $type: "app.bsky.embed.images", images } } : {}),
+    };
+    const createRes = await ctx.fetch(`${PDS}/xrpc/com.atproto.repo.createRecord`, {
+      method: "POST",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({
+        repo: session.did,
+        collection: "app.bsky.feed.post",
+        record,
+      }),
+    });
+    if (!createRes.ok) throw new Error(`Bluesky post failed: HTTP ${createRes.status}`);
+    const created = (await createRes.json()) as { uri: string };
+    const rkey = created.uri.split("/").pop() ?? "";
+    return { url: `https://bsky.app/profile/${handle}/post/${rkey}`, externalId: created.uri };
   },
 };

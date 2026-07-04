@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api.ts";
 
@@ -13,6 +13,13 @@ export function Composer() {
   const [alt, setAlt] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [posted, setPosted] = useState<string | null>(null);
+  const [crosspostTo, setCrosspostTo] = useState<Record<string, boolean>>({});
+
+  const connectionsQuery = useQuery({
+    queryKey: ["connections"],
+    queryFn: async () => (await api.connections.$get()).json(),
+  });
+  const publishTargets = (connectionsQuery.data?.connections ?? []).filter((c) => c.canPublish);
 
   const post = useMutation({
     mutationFn: async () => {
@@ -31,7 +38,14 @@ export function Composer() {
         const { media } = (await up.json()) as { media: { id: string } };
         body = { kind, mediaIds: [media.id], ...(text ? { text } : {}) };
       }
-      const res = await api.posts.$post({ json: body });
+      const targets = publishTargets
+        .filter((t) => crosspostTo[t.id])
+        .map((t) => t.id)
+        .join(",");
+      const res = await api.posts.$post({
+        json: body,
+        query: targets ? { crosspost: targets } : {},
+      });
       if (!res.ok) {
         const err = (await res.json()) as { error?: string };
         throw new Error(err.error ?? `HTTP ${res.status}`);
@@ -120,6 +134,21 @@ export function Composer() {
           onChange={(e) => setText(e.target.value)}
           required={kind === "note"}
         />
+        {publishTargets.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
+            <span>Also post to:</span>
+            {publishTargets.map((t) => (
+              <label key={t.id} className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={!!crosspostTo[t.id]}
+                  onChange={(e) => setCrosspostTo((v) => ({ ...v, [t.id]: e.target.checked }))}
+                />
+                {t.displayName ?? t.service}
+              </label>
+            ))}
+          </div>
+        )}
         {error && <p className="text-sm text-red-500">{error}</p>}
         {posted && (
           <p className="text-sm text-emerald-600">

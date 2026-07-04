@@ -4,9 +4,9 @@
 import { zValidator } from "@hono/zod-validator";
 import { listConnectors } from "@lifepress/connectors";
 import type { Config, JobQueue, TokenBroker } from "@lifepress/core";
-import { getEntitlements } from "@lifepress/core";
+import { encryptSecret, getEntitlements } from "@lifepress/core";
 import { connections, type Database, items, media, users } from "@lifepress/db";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Auth } from "../auth.ts";
@@ -114,6 +114,7 @@ export function createApi(
           service: connections.service,
           displayName: connections.displayName,
           config: connections.config,
+          hasCredential: sql<boolean>`${connections.accessTokenEnc} IS NOT NULL`,
           status: connections.status,
           pollIntervalS: connections.pollIntervalS,
           nextPollAt: connections.nextPollAt,
@@ -126,7 +127,13 @@ export function createApi(
         .from(connections)
         .where(eq(connections.userId, c.get("userId")))
         .orderBy(desc(connections.createdAt));
-      return c.json({ connections: rows });
+      return c.json({
+        connections: rows.map((row) => ({
+          ...row,
+          canPublish:
+            row.hasCredential && !!listConnectors().find((x) => x.service === row.service)?.publish,
+        })),
+      });
     })
 
     .post(
@@ -137,6 +144,8 @@ export function createApi(
           service: z.string().min(1),
           displayName: z.string().min(1).max(120).optional(),
           config: z.record(z.string(), z.unknown()).default({}),
+          /** Personal access token / app password (enables crossposting) */
+          accessToken: z.string().max(500).optional(),
         }),
       ),
       async (c) => {
@@ -175,6 +184,9 @@ export function createApi(
             service: body.service,
             displayName: body.displayName ?? connector.displayName,
             config: parsed.data as Record<string, unknown>,
+            accessTokenEnc: body.accessToken
+              ? encryptSecret(body.accessToken, config.LIFEPRESS_SECRET)
+              : null,
             status: "active",
             nextPollAt: new Date(),
           })
@@ -326,9 +338,21 @@ export function createApi(
           }),
         ]),
       ),
+      zValidator("query", z.object({ crosspost: z.string().optional() })),
       async (c) => {
         try {
           const result = await createPost(db, queue, c.get("userId"), c.req.valid("json"));
+          // Fan out POSSE jobs for requested target connection ids (csv)
+          const targets = (c.req.valid("query").crosspost ?? "")
+            .split(",")
+            .filter((s) => s.length > 0);
+          for (const connectionId of targets) {
+            await queue.send(
+              "crosspost-item",
+              { itemId: result.itemId, connectionId },
+              { singletonKey: `xp-${result.itemId}-${connectionId}` },
+            );
+          }
           return c.json(result, 201);
         } catch (err) {
           return c.json({ error: err instanceof Error ? err.message : "post failed" }, 400);

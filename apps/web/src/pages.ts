@@ -106,13 +106,29 @@ export function profilePage(
   );
 }
 
-export function itemPage(p: ProfileData, item: TimelineItem) {
+export interface SyndicationLink {
+  service: string;
+  url: string;
+}
+
+export function itemPage(p: ProfileData, item: TimelineItem, syndications: SyndicationLink[] = []) {
   return layout(
     item.title ?? `${p.name ?? p.username}: ${item.verb}`,
     html`<header class="profile">
         <p class="handle"><a href="/@${p.username}">← ${p.name ?? p.username}</a></p>
       </header>
-      ${itemCard(item, p.username)}`,
+      ${itemCard(item, p.username)}
+      ${
+        syndications.length > 0
+          ? html`<p class="meta">
+              Also on:
+              ${syndications.map(
+                (s) =>
+                  html` <a class="u-syndication" rel="syndication" href="${s.url}">${s.service}</a>`,
+              )}
+            </p>`
+          : ""
+      }`,
     p.themeCss,
   );
 }

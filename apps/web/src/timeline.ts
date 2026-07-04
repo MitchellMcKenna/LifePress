@@ -87,6 +87,7 @@ export async function getItemByPublicId(db: Database, userId: string, publicId: 
       publishedAt: items.publishedAt,
       visibility: items.visibility,
       deletedAt: items.deletedAt,
+      syndications: items.syndications,
     })
     .from(items)
     .where(and(eq(items.userId, userId), eq(items.publicId, publicId)))

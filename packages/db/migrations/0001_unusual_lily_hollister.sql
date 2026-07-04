@@ -1,0 +1,1 @@
+ALTER TABLE "items" ADD COLUMN "syndications" jsonb DEFAULT '[]'::jsonb NOT NULL;

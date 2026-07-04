@@ -158,14 +158,27 @@ const CONFIG_FIELDS: Record<string, Array<{ key: string; label: string; placehol
   hackernews: [{ key: "username", label: "HN username", placeholder: "pg" }],
 };
 
+const CREDENTIAL_FIELDS: Record<string, { label: string; placeholder: string }> = {
+  mastodon: {
+    label: "Access token (optional — enables crossposting)",
+    placeholder: "Settings → Development → New application → your access token",
+  },
+  bluesky: {
+    label: "App password (optional — enables crossposting)",
+    placeholder: "Settings → App passwords",
+  },
+};
+
 function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded: () => void }) {
   const [service, setService] = useState("rss");
   const [configValues, setConfigValues] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState("");
+  const [accessToken, setAccessToken] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const selected = services.find((s) => s.service === service);
   const fields = CONFIG_FIELDS[service] ?? [];
+  const credentialField = CREDENTIAL_FIELDS[service];
 
   const add = useMutation({
     mutationFn: async () => {
@@ -176,6 +189,7 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
         json: {
           service,
           ...(displayName ? { displayName } : {}),
+          ...(accessToken ? { accessToken } : {}),
           config,
         },
       });
@@ -239,6 +253,16 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
               required
             />
           ))}
+          {credentialField && (
+            <input
+              className={input}
+              type="password"
+              placeholder={credentialField.label}
+              title={credentialField.placeholder}
+              value={accessToken}
+              onChange={(e) => setAccessToken(e.target.value)}
+            />
+          )}
           <input
             className={input}
             placeholder="Label (optional)"

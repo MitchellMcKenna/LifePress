@@ -8,6 +8,7 @@ import { rssConnector } from "./rss/index.ts";
 import { stravaConnector } from "./strava/index.ts";
 import { youtubeConnector } from "./youtube/index.ts";
 
+export * from "./crosspost.ts";
 export * from "./registry.ts";
 export * from "./types.ts";
 export {

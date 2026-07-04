@@ -101,6 +101,30 @@ export interface NormalizedItem {
   tags?: string[];
 }
 
+/** A native post prepared for syndication to an external network. */
+export interface PublishablePost {
+  /** Plain text of the post (html already stripped) */
+  text: string;
+  title: string | null;
+  /** Canonical LifePress permalink (absolute) */
+  canonicalUrl: string;
+  /** Absolute image URLs with alt text */
+  images: Array<{ url: string; alt: string | null }>;
+}
+
+export interface PublishContext {
+  connection: ConnectionState;
+  getFreshToken(): Promise<string | null>;
+  fetch: typeof fetch;
+}
+
+export interface PublishResult {
+  /** Public URL of the syndicated copy */
+  url: string;
+  /** Service-native id (used for ingest loop prevention) */
+  externalId: string;
+}
+
 export interface Connector {
   /** Registry key and `connections.service` value. Lowercase slug. */
   service: string;
@@ -116,4 +140,10 @@ export interface Connector {
    * Must be pure: no fetching.
    */
   normalize(entry: RawEntry, connection: ConnectionState): NormalizedItem | null;
+  /**
+   * Optional POSSE capability: syndicate a native post to this service.
+   * Present = the service can appear as a crosspost target (when the
+   * connection holds a credential).
+   */
+  publish?(ctx: PublishContext, post: PublishablePost): Promise<PublishResult>;
 }

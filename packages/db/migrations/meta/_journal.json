@@ -8,6 +8,13 @@
       "when": 1783103663385,
       "tag": "0000_green_deathstrike",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1783143240986,
+      "tag": "0001_unusual_lily_hollister",
+      "breakpoints": true
     }
   ]
 }

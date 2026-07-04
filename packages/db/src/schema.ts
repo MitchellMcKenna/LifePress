@@ -142,6 +142,8 @@ export const items = pgTable(
     publishedAt: timestamptz("published_at").notNull(),
     federatedAt: timestamptz("federated_at"),
     apActivityUri: text("ap_activity_uri"),
+    /** POSSE copies: [{service, url, externalId, connectionId}] */
+    syndications: jsonb("syndications").notNull().default([]),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
     deletedAt: timestamptz("deleted_at"),

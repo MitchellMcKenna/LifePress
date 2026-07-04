@@ -6,6 +6,7 @@ import { createDb } from "@lifepress/db";
 import { createLifepressFederation } from "@lifepress/federation";
 import { configure, getConsoleSink } from "@logtape/logtape";
 import postgres from "postgres";
+import { type CrosspostJobData, crosspostItem } from "./jobs/crosspost.ts";
 import { type FederateJobData, federateDelete, federateItem } from "./jobs/federate.ts";
 import { type PollJobData, pollConnection } from "./jobs/poll.ts";
 import { schedulerTick } from "./jobs/scheduler.ts";
@@ -39,6 +40,9 @@ async function main() {
   await queue.work<FederateJobData>("federate-item", (data) => federateItem(db, fed, config, data));
   await queue.work<FederateJobData>("federate-delete", (data) =>
     federateDelete(db, fed, config, data),
+  );
+  await queue.work<CrosspostJobData>("crosspost-item", (data) =>
+    crosspostItem(db, config, broker, data),
   );
   console.log("[worker] polling scheduler + federation delivery active");
 

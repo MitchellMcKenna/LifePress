@@ -8,6 +8,7 @@ import {
   type Config,
   getFreshAccessToken,
   type IngestContext,
+  isSyndicated,
   type JobQueue,
   publishItem,
   runIngestPipeline,
@@ -74,6 +75,8 @@ export async function pollConnection(
       try {
         const normalized = connector.normalize(entry, state);
         if (!normalized) continue;
+        // Loop prevention: never re-ingest our own syndicated copies
+        if (await isSyndicated(db, row.userId, normalized.externalId)) continue;
         const processed = await runIngestPipeline(normalized, ingestCtx);
         if (!processed) continue;
         const published = await publishItem(db, processed, ingestCtx);

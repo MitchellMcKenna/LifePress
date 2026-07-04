@@ -3,7 +3,8 @@
  * (no token needed for public accounts). Config: instance + handle.
  */
 import { z } from "zod";
-import type { Connector, NormalizedItem, RawEntry } from "../types.ts";
+import { renderForLimit } from "../crosspost.ts";
+import type { Connector, NormalizedItem, PublishResult, RawEntry } from "../types.ts";
 
 const configSchema = z.object({
   /** Instance base, e.g. "mastodon.social" (no scheme) or full URL */
@@ -103,5 +104,43 @@ export const mastodonConnector: Connector = {
       imageUrl: image?.preview_url ?? image?.url ?? null,
       tags,
     };
+  },
+
+  /**
+   * POSSE to Mastodon. Requires a personal access token (write:statuses,
+   * write:media) pasted into the connection — no OAuth app needed.
+   */
+  async publish(ctx, post): Promise<PublishResult> {
+    const config = configSchema.parse(ctx.connection.config);
+    const base = baseUrl(config.instance);
+    const token = await ctx.getFreshToken();
+    if (!token) throw new Error("Mastodon connection has no access token for crossposting");
+    const headers = { authorization: `Bearer ${token}` };
+
+    const mediaIds: string[] = [];
+    for (const image of post.images.slice(0, 4)) {
+      const img = await ctx.fetch(image.url);
+      if (!img.ok) continue;
+      const form = new FormData();
+      form.append("file", await img.blob(), "image");
+      if (image.alt) form.append("description", image.alt);
+      const upload = await ctx.fetch(`${base}/api/v2/media`, {
+        method: "POST",
+        headers,
+        body: form,
+      });
+      if (!upload.ok) throw new Error(`Mastodon media upload failed: HTTP ${upload.status}`);
+      mediaIds.push(((await upload.json()) as { id: string }).id);
+    }
+
+    const { text } = renderForLimit(post, 500);
+    const res = await ctx.fetch(`${base}/api/v1/statuses`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ status: text, media_ids: mediaIds }),
+    });
+    if (!res.ok) throw new Error(`Mastodon status post failed: HTTP ${res.status}`);
+    const status = (await res.json()) as { id: string; url: string };
+    return { url: status.url, externalId: status.id };
   },
 };

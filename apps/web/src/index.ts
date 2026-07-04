@@ -180,7 +180,8 @@ app.get(`/:handle{${HANDLE}}/items/:publicId`, async (c) => {
   const item = await getItemByPublicId(db, userId, c.req.param("publicId"));
   if (!item) return c.notFound();
   c.header("Cache-Control", "public, max-age=300");
-  return c.html(itemPage(profile, item));
+  const syndications = (item.syndications ?? []) as Array<{ service: string; url: string }>;
+  return c.html(itemPage(profile, item, syndications));
 });
 
 app.get("/", async (c) => {
