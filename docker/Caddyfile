@@ -1,0 +1,6 @@
+# LifePress edge: automatic HTTPS + reverse proxy.
+# Set LIFEPRESS_DOMAIN (e.g. lifepress.me) in the environment.
+{$LIFEPRESS_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}

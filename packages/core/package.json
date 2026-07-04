@@ -21,6 +21,7 @@
     "pg-boss": "^12.25.0",
     "sanitize-html": "^2.17.5",
     "ulidx": "^2.4.1",
+    "undici": "^8.6.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

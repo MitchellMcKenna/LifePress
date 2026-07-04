@@ -31,6 +31,7 @@ export async function pollConnection(
   config: Config,
   broker: TokenBroker,
   queue: JobQueue,
+  fetchImpl: typeof fetch,
   data: PollJobData,
 ) {
   const [row] = await db
@@ -60,7 +61,7 @@ export async function pollConnection(
   try {
     const result = await connector.poll({
       connection: state,
-      fetch: globalThis.fetch,
+      fetch: fetchImpl,
       getFreshToken: () => getFreshAccessToken(db, config, broker, row),
     });
 

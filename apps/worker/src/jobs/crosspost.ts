@@ -22,6 +22,7 @@ export async function crosspostItem(
   db: Database,
   config: Config,
   broker: TokenBroker,
+  fetchImpl: typeof fetch,
   data: CrosspostJobData,
 ) {
   const [row] = await db
@@ -62,7 +63,7 @@ export async function crosspostItem(
   const result = await connector.publish(
     {
       connection: state,
-      fetch: globalThis.fetch,
+      fetch: fetchImpl,
       getFreshToken: () => getFreshAccessToken(db, config, broker, conn),
     },
     {

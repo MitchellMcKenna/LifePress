@@ -1,0 +1,25 @@
+# TLS overlay: docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d
+# Requires LIFEPRESS_DOMAIN in .env (e.g. lifepress.me) with DNS pointed at this host.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      LIFEPRESS_DOMAIN: ${LIFEPRESS_DOMAIN:?set LIFEPRESS_DOMAIN in .env}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+
+  web:
+    # Caddy is the only public entrypoint; drop the direct port mapping
+    ports: !override []
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -1,5 +1,5 @@
 import { registerBuiltinConnectors } from "@lifepress/connectors";
-import { createTokenBroker } from "@lifepress/core";
+import { createSafeFetch, createTokenBroker } from "@lifepress/core";
 import { loadConfig } from "@lifepress/core/config";
 import { createQueue } from "@lifepress/core/queue";
 import { createDb } from "@lifepress/db";
@@ -24,6 +24,8 @@ const sql = postgres(config.DATABASE_URL, { onnotice: () => {} });
 const fed = createLifepressFederation({ db, sql, config });
 const queue = createQueue(config.DATABASE_URL);
 const broker = createTokenBroker(config);
+// SSRF-guarded fetch for all connector traffic (relaxed on http:// dev instances)
+const safeFetch = createSafeFetch({ allowPrivate: config.PUBLIC_URL.startsWith("http://") });
 
 const controller = new AbortController();
 
@@ -33,7 +35,7 @@ async function main() {
   console.log("[worker] pg-boss started");
 
   await queue.work<PollJobData>("poll-connection", (data) =>
-    pollConnection(db, config, broker, queue, data),
+    pollConnection(db, config, broker, queue, safeFetch, data),
   );
   await queue.work("scheduler-tick", () => schedulerTick(db, queue));
   await queue.schedule("scheduler-tick", "* * * * *");
@@ -42,7 +44,7 @@ async function main() {
     federateDelete(db, fed, config, data),
   );
   await queue.work<CrosspostJobData>("crosspost-item", (data) =>
-    crosspostItem(db, config, broker, data),
+    crosspostItem(db, config, broker, safeFetch, data),
   );
   console.log("[worker] polling scheduler + federation delivery active");
 

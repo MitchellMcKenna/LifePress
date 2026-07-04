@@ -5,3 +5,4 @@ export * from "./ingest/pipeline.ts";
 export * from "./items.ts";
 export * from "./oauth.ts";
 export * from "./queue.ts";
+export * from "./safe-fetch.ts";

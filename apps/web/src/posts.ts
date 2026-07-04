@@ -3,7 +3,7 @@
  * federation. The composer's server half.
  */
 import type { IngestItem, JobQueue } from "@lifepress/core";
-import { publishItem, runIngestPipeline } from "@lifepress/core";
+import { assertResolvesPublic, publishItem, runIngestPipeline } from "@lifepress/core";
 import { type Database, items, media } from "@lifepress/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { marked } from "marked";
@@ -50,6 +50,8 @@ export async function createPost(
     let imageUrl: string | null = null;
     let description: string | null = null;
     try {
+      // unfurl fetches internally; refuse URLs resolving to private ranges
+      await assertResolvesPublic(input.url);
       const meta = await unfurl(input.url, { timeout: 5000 });
       title = meta.open_graph?.title ?? meta.title ?? input.url;
       imageUrl = meta.open_graph?.images?.[0]?.url ?? null;
