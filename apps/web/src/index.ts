@@ -4,7 +4,7 @@ import { federation as fedifyMiddleware } from "@fedify/hono";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { registerBuiltinConnectors } from "@lifepress/connectors";
-import { createTokenBroker } from "@lifepress/core";
+import { createQueue, createTokenBroker } from "@lifepress/core";
 import { loadConfig } from "@lifepress/core/config";
 import { createDb, followers, users } from "@lifepress/db";
 import { runMigrations } from "@lifepress/db/migrate";
@@ -29,6 +29,8 @@ const sql = postgres(config.DATABASE_URL, { onnotice: () => {} });
 const fed = createLifepressFederation({ db, sql, config });
 const auth = createAuth(db, config);
 const broker = createTokenBroker(config);
+const queue = createQueue(config.DATABASE_URL);
+await queue.start();
 
 const app = new Hono();
 
@@ -40,7 +42,7 @@ app.get("/healthz", (c) => c.json({ ok: true }));
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
 // Dashboard API + OAuth connect flows
-app.route("/api/v1", createApi(db, auth, config, broker));
+app.route("/api/v1", createApi(db, auth, config, broker, queue));
 app.route("/", createConnectRoutes(db, auth, config, broker));
 
 // Dashboard SPA (vite build output; run `pnpm --filter @lifepress/web build:app`)

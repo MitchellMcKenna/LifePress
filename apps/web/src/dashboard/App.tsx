@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { authClient } from "./api.ts";
 import { Connections } from "./Connections.tsx";
+import { Items } from "./Items.tsx";
 import { Login } from "./Login.tsx";
 
 export function App() {
@@ -36,7 +37,14 @@ export function App() {
             </button>
           )}
         </header>
-        {session.data ? <Connections /> : <Login onAuthed={() => session.refetch()} />}
+        {session.data ? (
+          <div className="space-y-6">
+            <Connections />
+            <Items />
+          </div>
+        ) : (
+          <Login onAuthed={() => session.refetch()} />
+        )}
       </div>
     </div>
   );

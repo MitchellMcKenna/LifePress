@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@fedify/fedify": "^2.3.1",
+    "@js-temporal/polyfill": "^0.5.1",
     "@lifepress/connectors": "workspace:*",
     "@lifepress/core": "workspace:*",
     "@lifepress/db": "workspace:*",

@@ -8,6 +8,7 @@ import {
   type Config,
   getFreshAccessToken,
   type IngestContext,
+  type JobQueue,
   publishItem,
   runIngestPipeline,
   type TokenBroker,
@@ -28,6 +29,7 @@ export async function pollConnection(
   db: Database,
   config: Config,
   broker: TokenBroker,
+  queue: JobQueue,
   data: PollJobData,
 ) {
   const [row] = await db
@@ -75,7 +77,16 @@ export async function pollConnection(
         const processed = await runIngestPipeline(normalized, ingestCtx);
         if (!processed) continue;
         const published = await publishItem(db, processed, ingestCtx);
-        if (published.status === "created") createdCount++;
+        if (published.status === "created") {
+          createdCount++;
+          if (published.itemId != null) {
+            await queue.send(
+              "federate-item",
+              { itemId: published.itemId },
+              { singletonKey: `federate-${published.itemId}` },
+            );
+          }
+        }
       } catch (err) {
         console.error(`[poll] entry failed (${row.service}/${entry.id}):`, err);
       }

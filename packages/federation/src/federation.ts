@@ -1,12 +1,13 @@
 import { createFederation, type Federation } from "@fedify/fedify";
-import { Accept, Endpoints, Follow, Person, Undo } from "@fedify/fedify/vocab";
+import { Accept, Create, Endpoints, Follow, Note, Person, Undo } from "@fedify/fedify/vocab";
 import { PostgresKvStore, PostgresMessageQueue } from "@fedify/postgres";
 import { Temporal } from "@js-temporal/polyfill";
 import type { Config } from "@lifepress/core/config";
-import { apActivityLog, type Database, followers, users } from "@lifepress/db";
-import { and, count, eq } from "drizzle-orm";
+import { apActivityLog, type Database, followers, items, users } from "@lifepress/db";
+import { and, count, desc, eq, isNull } from "drizzle-orm";
 import type { Sql } from "postgres";
 import { getOrCreateKeyPairs } from "./keys.ts";
+import { itemToNote } from "./objects.ts";
 
 /** No per-request context data yet; db/config are closed over. */
 export type FedContextData = null;
@@ -125,13 +126,67 @@ export function createLifepressFederation({
         .where(and(eq(followers.userId, user.id), eq(followers.actorUri, undo.actorId.href)));
     });
 
-  // --- Outbox (empty until M2 delivers items) --------------------------------
+  // --- Objects: items served as AS2 Notes ------------------------------------
 
-  federation.setOutboxDispatcher("/users/{identifier}/outbox", async (_ctx, identifier) => {
-    const user = await findUserByUsername(db, identifier);
-    if (!user) return null;
-    return { items: [] };
-  });
+  federation.setObjectDispatcher(
+    Note,
+    "/users/{identifier}/items/{id}",
+    async (ctx, { identifier, id }) => {
+      const user = await findUserByUsername(db, identifier);
+      if (!user) return null;
+      const [item] = await db
+        .select()
+        .from(items)
+        .where(and(eq(items.userId, user.id), eq(items.publicId, id)))
+        .limit(1);
+      if (!item || item.visibility !== "public" || item.deletedAt) return null;
+      return itemToNote(ctx, identifier, item);
+    },
+  );
+
+  // --- Outbox: paged Create activities over public items ----------------------
+
+  const OUTBOX_PAGE = 20;
+  federation
+    .setOutboxDispatcher("/users/{identifier}/outbox", async (ctx, identifier, cursor) => {
+      const user = await findUserByUsername(db, identifier);
+      if (!user) return null;
+      const offset = cursor ? Number.parseInt(cursor, 10) || 0 : 0;
+      const rows = await db
+        .select()
+        .from(items)
+        .where(
+          and(eq(items.userId, user.id), eq(items.visibility, "public"), isNull(items.deletedAt)),
+        )
+        .orderBy(desc(items.publishedAt), desc(items.id))
+        .limit(OUTBOX_PAGE + 1)
+        .offset(offset);
+      const page = rows.slice(0, OUTBOX_PAGE);
+      return {
+        items: page.map(
+          (item) =>
+            new Create({
+              id: new URL(`#create`, ctx.getObjectUri(Note, { identifier, id: item.publicId })),
+              actor: ctx.getActorUri(identifier),
+              object: itemToNote(ctx, identifier, item),
+              published: Temporal.Instant.fromEpochMilliseconds(item.publishedAt.getTime()),
+            }),
+        ),
+        nextCursor: rows.length > OUTBOX_PAGE ? String(offset + OUTBOX_PAGE) : null,
+      };
+    })
+    .setFirstCursor(async () => "0")
+    .setCounter(async (_ctx, identifier) => {
+      const user = await findUserByUsername(db, identifier);
+      if (!user) return null;
+      const [row] = await db
+        .select({ value: count() })
+        .from(items)
+        .where(
+          and(eq(items.userId, user.id), eq(items.visibility, "public"), isNull(items.deletedAt)),
+        );
+      return row?.value ?? 0;
+    });
 
   // --- Followers collection --------------------------------------------------
 

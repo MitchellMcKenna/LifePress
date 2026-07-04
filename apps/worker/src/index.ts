@@ -6,6 +6,7 @@ import { createDb } from "@lifepress/db";
 import { createLifepressFederation } from "@lifepress/federation";
 import { configure, getConsoleSink } from "@logtape/logtape";
 import postgres from "postgres";
+import { type FederateJobData, federateDelete, federateItem } from "./jobs/federate.ts";
 import { type PollJobData, pollConnection } from "./jobs/poll.ts";
 import { schedulerTick } from "./jobs/scheduler.ts";
 
@@ -31,11 +32,15 @@ async function main() {
   console.log("[worker] pg-boss started");
 
   await queue.work<PollJobData>("poll-connection", (data) =>
-    pollConnection(db, config, broker, data),
+    pollConnection(db, config, broker, queue, data),
   );
   await queue.work("scheduler-tick", () => schedulerTick(db, queue));
   await queue.schedule("scheduler-tick", "* * * * *");
-  console.log("[worker] polling scheduler active");
+  await queue.work<FederateJobData>("federate-item", (data) => federateItem(db, fed, config, data));
+  await queue.work<FederateJobData>("federate-delete", (data) =>
+    federateDelete(db, fed, config, data),
+  );
+  console.log("[worker] polling scheduler + federation delivery active");
 
   // Fedify's message queue consumer: inbox processing + outbound delivery.
   console.log("[worker] starting federation queue");

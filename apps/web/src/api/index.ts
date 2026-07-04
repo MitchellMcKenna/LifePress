@@ -3,8 +3,8 @@
  */
 import { zValidator } from "@hono/zod-validator";
 import { listConnectors } from "@lifepress/connectors";
-import type { Config, TokenBroker } from "@lifepress/core";
-import { connections, type Database, users } from "@lifepress/db";
+import type { Config, JobQueue, TokenBroker } from "@lifepress/core";
+import { connections, type Database, items, users } from "@lifepress/db";
 import { and, count, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -16,7 +16,13 @@ interface ApiEnv {
   };
 }
 
-export function createApi(db: Database, auth: Auth, config: Config, broker: TokenBroker) {
+export function createApi(
+  db: Database,
+  auth: Auth,
+  config: Config,
+  broker: TokenBroker,
+  queue: JobQueue,
+) {
   const api = new Hono<ApiEnv>()
     // --- session guard (everything below requires a logged-in user) ---
     .use(async (c, next) => {
@@ -150,7 +156,55 @@ export function createApi(db: Database, auth: Auth, config: Config, broker: Toke
         .returning({ id: connections.id });
       if (deleted.length === 0) return c.json({ error: "not found" }, 404);
       return c.json({ ok: true });
-    });
+    })
+
+    // --- items moderation ---
+    .get("/items", async (c) => {
+      const rows = await db
+        .select({
+          id: items.id,
+          publicId: items.publicId,
+          service: items.service,
+          verb: items.verb,
+          title: items.title,
+          url: items.url,
+          visibility: items.visibility,
+          publishedAt: items.publishedAt,
+          federatedAt: items.federatedAt,
+          deletedAt: items.deletedAt,
+        })
+        .from(items)
+        .where(eq(items.userId, c.get("userId")))
+        .orderBy(desc(items.publishedAt), desc(items.id))
+        .limit(50);
+      return c.json({ items: rows });
+    })
+
+    .patch(
+      "/items/:id",
+      zValidator("json", z.object({ action: z.enum(["hide", "unhide", "delete"]) })),
+      async (c) => {
+        const { action } = c.req.valid("json");
+        const id = Number(c.req.param("id"));
+        const where = and(eq(items.id, id), eq(items.userId, c.get("userId")));
+        const [existing] = await db.select().from(items).where(where).limit(1);
+        if (!existing) return c.json({ error: "not found" }, 404);
+
+        if (action === "delete") {
+          await db.update(items).set({ deletedAt: new Date(), updatedAt: new Date() }).where(where);
+        } else {
+          await db
+            .update(items)
+            .set({ visibility: action === "hide" ? "private" : "public", updatedAt: new Date() })
+            .where(where);
+        }
+        // Retract from followers when a federated item stops being public
+        if ((action === "hide" || action === "delete") && existing.federatedAt) {
+          await queue.send("federate-delete", { itemId: id }, { singletonKey: `fd-${id}` });
+        }
+        return c.json({ ok: true });
+      },
+    );
 
   return api;
 }
