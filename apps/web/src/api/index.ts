@@ -4,6 +4,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { listConnectors } from "@lifepress/connectors";
 import type { Config, JobQueue, TokenBroker } from "@lifepress/core";
+import { getEntitlements } from "@lifepress/core";
 import { connections, type Database, items, media, users } from "@lifepress/db";
 import { and, count, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -104,6 +105,24 @@ export function createApi(
         if (!connector) return c.json({ error: `unknown service "${body.service}"` }, 400);
         if (connector.auth === "oauth2") {
           return c.json({ error: "oauth services connect via /auth/connect/:service" }, 400);
+        }
+        const [me] = await db
+          .select({ settings: users.settings })
+          .from(users)
+          .where(eq(users.id, c.get("userId")))
+          .limit(1);
+        const entitlements = getEntitlements(me?.settings);
+        const [existing] = await db
+          .select({ value: count() })
+          .from(connections)
+          .where(eq(connections.userId, c.get("userId")));
+        if ((existing?.value ?? 0) >= entitlements.maxConnections) {
+          return c.json(
+            {
+              error: `connection limit reached (${entitlements.maxConnections}) — upgrade your plan`,
+            },
+            403,
+          );
         }
         const parsed = connector.configSchema.safeParse(body.config);
         if (!parsed.success) {
@@ -217,7 +236,17 @@ export function createApi(
       const file = body.file;
       if (!(file instanceof File)) return c.json({ error: "multipart 'file' required" }, 400);
       if (!file.type.startsWith("image/")) return c.json({ error: "images only (for now)" }, 415);
-      if (file.size > MAX_UPLOAD_BYTES) return c.json({ error: "file too large (15MB max)" }, 413);
+      const [me] = await db
+        .select({ settings: users.settings })
+        .from(users)
+        .where(eq(users.id, c.get("userId")))
+        .limit(1);
+      const entitlements = getEntitlements(me?.settings);
+      if (entitlements.maxUploadBytes === 0) {
+        return c.json({ error: "uploads are not included in your plan" }, 403);
+      }
+      const cap = Math.min(entitlements.maxUploadBytes, MAX_UPLOAD_BYTES);
+      if (file.size > cap) return c.json({ error: `file too large (${cap} bytes max)` }, 413);
       const alt = typeof body.alt === "string" ? body.alt : null;
 
       const stored = await processImage(storage, Buffer.from(await file.arrayBuffer()));
@@ -265,7 +294,39 @@ export function createApi(
           return c.json({ error: err instanceof Error ? err.message : "post failed" }, 400);
         }
       },
-    );
+    )
+
+    // --- instance admin (owner only) ---
+    .get("/admin/stats", async (c) => {
+      const [me] = await db
+        .select({ isOwner: users.isOwner })
+        .from(users)
+        .where(eq(users.id, c.get("userId")))
+        .limit(1);
+      if (!me?.isOwner) return c.json({ error: "forbidden" }, 403);
+      const [userCount] = await db.select({ value: count() }).from(users);
+      const [itemCount] = await db.select({ value: count() }).from(items);
+      const [connectionCount] = await db.select({ value: count() }).from(connections);
+      const userList = await db
+        .select({
+          id: users.id,
+          username: users.username,
+          email: users.email,
+          isOwner: users.isOwner,
+          createdAt: users.createdAt,
+        })
+        .from(users)
+        .orderBy(desc(users.createdAt))
+        .limit(100);
+      return c.json({
+        stats: {
+          users: userCount?.value ?? 0,
+          items: itemCount?.value ?? 0,
+          connections: connectionCount?.value ?? 0,
+        },
+        users: userList,
+      });
+    });
 
   return api;
 }

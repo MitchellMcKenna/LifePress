@@ -32,6 +32,9 @@ export function createLifepressFederation({
   const federation = createFederation<FedContextData>({
     kv: new PostgresKvStore(sql),
     queue: new PostgresMessageQueue(sql),
+    // Pin AP identity to the apex domain — subdomain profile requests must
+    // never mint alternate actor URIs.
+    origin: config.PUBLIC_URL,
     // http:// PUBLIC_URL = local dev; loopback fetches must be allowed there.
     // Production instances are https and keep full SSRF protection.
     allowPrivateAddress: config.PUBLIC_URL.startsWith("http://"),

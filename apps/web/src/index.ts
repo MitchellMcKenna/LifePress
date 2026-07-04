@@ -74,6 +74,30 @@ if (existsSync(DIST_APP)) {
   );
 }
 
+// --- Subdomain profiles (multi-user mode): username.<host> serves the
+// user's timeline HTML. ActivityPub identity stays on the apex domain —
+// subdomains are vanity URLs, so federation ids never depend on them.
+app.use(async (c, next) => {
+  if (config.SINGLE_USER) return next();
+  const host = c.req.header("host");
+  if (!host || host === config.publicHost || !host.endsWith(`.${config.publicHost}`)) {
+    return next();
+  }
+  const sub = host.slice(0, -(config.publicHost.length + 1));
+  if (!/^[a-z0-9_.-]+$/i.test(sub) || sub === "www") return next();
+  const path = new URL(c.req.url).pathname;
+  if (path === "/" || path === "") {
+    const userId = await userIdFor(sub);
+    if (!userId) return next();
+    const profile = await loadProfile(sub);
+    if (!profile) return next();
+    const { items, nextCursor } = await getTimeline(db, userId, {});
+    return c.html(profilePage(profile, items, { nextCursor }));
+  }
+  // anything else on a subdomain goes to the canonical apex URL
+  return c.redirect(`${config.PUBLIC_URL}${path}`);
+});
+
 const HANDLE = "@[a-zA-Z0-9_.-]+";
 
 async function loadProfile(username: string): Promise<ProfileData | null> {
