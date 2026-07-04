@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+.git
+dist
+dist-app
+.env
+.env.local
+media-uploads
+coverage
+.turbo
+# v1 legacy (not needed in the v2 image)
+application
+system
+public
+*.pbf

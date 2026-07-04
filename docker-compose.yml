@@ -21,7 +21,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    command: ["npx", "tsx", "apps/worker/src/index.ts"]
+    command: ["pnpm", "--filter", "@lifepress/worker", "exec", "tsx", "src/index.ts"]
     env_file: .env
     environment:
       DATABASE_URL: postgres://lifepress:${POSTGRES_PASSWORD:-lifepress}@db:5432/lifepress
