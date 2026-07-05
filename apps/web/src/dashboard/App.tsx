@@ -71,7 +71,7 @@ export function App() {
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium ${
+                  className={`flex-1 whitespace-nowrap rounded-md px-2 py-1.5 text-xs font-medium sm:px-3 sm:text-sm ${
                     tab === t.id
                       ? "bg-white shadow-sm dark:bg-zinc-900"
                       : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"

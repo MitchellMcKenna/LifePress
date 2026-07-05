@@ -143,15 +143,20 @@ export function Connections() {
       <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
         {rows.map((row) => (
           <li key={row.id} className="px-5 py-4">
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{row.displayName ?? row.service}</span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLES[row.status] ?? ""}`}
                   >
                     {row.status}
                   </span>
+                  {row.destination === "reader" && (
+                    <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
+                      reader
+                    </span>
+                  )}
                   {row.canPublish && (
                     <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">
                       crosspost
@@ -168,7 +173,7 @@ export function Connections() {
                   </p>
                 )}
               </div>
-              <div className="flex shrink-0 gap-2 text-xs">
+              <div className="flex shrink-0 flex-wrap gap-2 text-xs">
                 <button
                   type="button"
                   className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
