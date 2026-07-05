@@ -48,6 +48,10 @@ export const stravaConnector: Connector = {
   displayName: "Strava",
   auth: "oauth2",
   configSchema,
+  setup: {
+    fields: [],
+    help: "Connect with the Strava button (OAuth) — no fields to fill. Requires the instance admin to have set STRAVA_CLIENT_ID/SECRET. Imports your activities (runs, rides, etc.).",
+  },
 
   async poll(ctx) {
     const token = await ctx.getFreshToken();

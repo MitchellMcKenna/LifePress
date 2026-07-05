@@ -15,6 +15,21 @@ export const rssConnector: Connector = {
   displayName: "RSS / Atom / JSON Feed",
   auth: "none",
   configSchema,
+  setup: {
+    fields: [
+      {
+        key: "feed_url",
+        label: "Feed URL",
+        placeholder: "https://example.com/feed.xml",
+        required: true,
+      },
+    ],
+    help: [
+      "Paste any RSS, Atom, RDF, or JSON Feed URL. Works with zero setup.",
+      "Handy feeds: a blog's /feed, a YouTube channel, Letterboxd (/username/rss/),",
+      "Reddit (reddit.com/user/you/submitted.rss), Hacker News favorites via hnrss.org.",
+    ].join("\n"),
+  },
 
   async poll(ctx) {
     const { feed_url } = configSchema.parse(ctx.connection.config);

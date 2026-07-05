@@ -9,6 +9,34 @@ const STATUS_STYLES: Record<string, string> = {
   reauth_required: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
 };
 
+interface SetupField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  secret?: boolean;
+  required?: boolean;
+}
+interface ServiceInfo {
+  service: string;
+  displayName: string;
+  auth: string;
+  connectable: boolean;
+  setup: { fields: SetupField[]; help?: string; helpUrl?: string };
+}
+interface ConnectionRow {
+  id: string;
+  service: string;
+  displayName: string | null;
+  config: Record<string, unknown>;
+  hasCredential: boolean;
+  canPublish: boolean;
+  status: string;
+  lastPolledAt: string | null;
+  nextPollAt: string | null;
+  errorCount: number;
+  lastError: string | null;
+}
+
 function relative(iso: string | null): string {
   if (!iso) return "never";
   const diffS = (new Date(iso).getTime() - Date.now()) / 1000;
@@ -18,6 +46,38 @@ function relative(iso: string | null): string {
   if (abs < 5400) return rtf.format(Math.round(diffS / 60), "minute");
   if (abs < 129600) return rtf.format(Math.round(diffS / 3600), "hour");
   return rtf.format(Math.round(diffS / 86400), "day");
+}
+
+const inputClass =
+  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950";
+
+/** Collapsible "How to set this up" help block. */
+function SetupHelp({ help, helpUrl }: { help?: string | undefined; helpUrl?: string | undefined }) {
+  const [open, setOpen] = useState(false);
+  if (!help) return null;
+  return (
+    <div className="text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="text-zinc-500 underline hover:text-zinc-900 dark:hover:text-zinc-100"
+      >
+        {open ? "▾ Hide setup help" : "▸ How to set this up"}
+      </button>
+      {open && (
+        <div className="mt-2 whitespace-pre-line rounded-md bg-zinc-100 p-3 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+          {help}
+          {helpUrl && (
+            <div className="mt-1">
+              <a className="underline" href={helpUrl} target="_blank" rel="noreferrer">
+                Learn more →
+              </a>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function Connections() {
@@ -45,42 +105,44 @@ export function Connections() {
   });
 
   const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
-  const rows = connectionsQuery.data?.connections ?? [];
+  const rows = (connectionsQuery.data?.connections ?? []) as ConnectionRow[];
+  const services = (servicesQuery.data?.services ?? []) as ServiceInfo[];
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <header className="flex items-center justify-between border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
-          <h2 className="font-medium">Connections</h2>
-          <button
-            type="button"
-            onClick={() => setAdding(!adding)}
-            className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900"
-          >
-            {adding ? "Close" : "+ Add"}
-          </button>
-        </header>
+    <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <header className="flex items-center justify-between border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
+        <h2 className="font-medium">Connections</h2>
+        <button
+          type="button"
+          onClick={() => setAdding(!adding)}
+          className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {adding ? "Close" : "+ Add"}
+        </button>
+      </header>
 
-        {adding && (
-          <AddConnection
-            services={servicesQuery.data?.services ?? []}
-            onAdded={() => {
-              setAdding(false);
-              invalidate();
-            }}
-          />
-        )}
+      {adding && (
+        <AddConnection
+          services={services}
+          onAdded={() => {
+            setAdding(false);
+            invalidate();
+          }}
+        />
+      )}
 
-        {rows.length === 0 && !connectionsQuery.isLoading && (
-          <p className="px-5 py-8 text-center text-sm text-zinc-400">
-            No connections yet — add your first source above.
-          </p>
-        )}
+      {rows.length === 0 && !connectionsQuery.isLoading && (
+        <p className="px-5 py-8 text-center text-sm text-zinc-400">
+          No connections yet — add your first source above.
+        </p>
+      )}
 
-        <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-          {rows.map((row) => (
-            <li key={row.id} className="flex items-start justify-between gap-4 px-5 py-4">
+      <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+        {rows.map((row) => (
+          <li key={row.id} className="px-5 py-4">
+            <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="font-medium">{row.displayName ?? row.service}</span>
@@ -89,6 +151,11 @@ export function Connections() {
                   >
                     {row.status}
                   </span>
+                  {row.canPublish && (
+                    <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">
+                      crosspost
+                    </span>
+                  )}
                 </div>
                 <p className="mt-0.5 truncate text-xs text-zinc-500">
                   {row.service} · last poll {relative(row.lastPolledAt)} · next{" "}
@@ -101,6 +168,13 @@ export function Connections() {
                 )}
               </div>
               <div className="flex shrink-0 gap-2 text-xs">
+                <button
+                  type="button"
+                  className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                  onClick={() => setEditingId(editingId === row.id ? null : row.id)}
+                >
+                  {editingId === row.id ? "Close" : "Edit"}
+                </button>
                 <button
                   type="button"
                   className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
@@ -132,59 +206,43 @@ export function Connections() {
                   Delete
                 </button>
               </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+            </div>
+            {editingId === row.id && (
+              <EditConnection
+                row={row}
+                service={services.find((s) => s.service === row.service)}
+                onDone={() => {
+                  setEditingId(null);
+                  invalidate();
+                }}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
-interface ServiceInfo {
-  service: string;
-  displayName: string;
-  auth: string;
-  connectable: boolean;
-}
-
-const CONFIG_FIELDS: Record<string, Array<{ key: string; label: string; placeholder: string }>> = {
-  rss: [{ key: "feed_url", label: "Feed URL", placeholder: "https://example.com/feed.xml" }],
-  github: [{ key: "username", label: "GitHub username", placeholder: "octocat" }],
-  mastodon: [
-    { key: "instance", label: "Instance", placeholder: "mastodon.social" },
-    { key: "handle", label: "Handle (without @)", placeholder: "mitch" },
-  ],
-  bluesky: [{ key: "handle", label: "Handle", placeholder: "mitch.bsky.social" }],
-  hackernews: [{ key: "username", label: "HN username", placeholder: "pg" }],
-};
-
-const CREDENTIAL_FIELDS: Record<string, { label: string; placeholder: string }> = {
-  mastodon: {
-    label: "Access token (optional — enables crossposting)",
-    placeholder: "Settings → Development → New application → your access token",
-  },
-  bluesky: {
-    label: "App password (optional — enables crossposting)",
-    placeholder: "Settings → App passwords",
-  },
-};
-
 function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded: () => void }) {
-  const [service, setService] = useState("rss");
-  const [configValues, setConfigValues] = useState<Record<string, string>>({});
+  const [service, setService] = useState(services[0]?.service ?? "rss");
+  const [values, setValues] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState("");
-  const [accessToken, setAccessToken] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const selected = services.find((s) => s.service === service);
-  const fields = CONFIG_FIELDS[service] ?? [];
-  const credentialField = CREDENTIAL_FIELDS[service];
+  const fields = selected?.setup.fields ?? [];
 
   const add = useMutation({
     mutationFn: async () => {
-      const config = Object.fromEntries(
-        fields.map((f) => [f.key, configValues[f.key] ?? ""]).filter(([, v]) => v !== ""),
-      );
+      const config: Record<string, string> = {};
+      let accessToken: string | undefined;
+      for (const f of fields) {
+        const v = values[f.key] ?? "";
+        if (v === "") continue;
+        if (f.secret) accessToken = v;
+        else config[f.key] = v;
+      }
       const res = await api.connections.$post({
         json: {
           service,
@@ -193,17 +251,11 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
           config,
         },
       });
-      if (!res.ok) {
-        const body = (await res.json()) as { error?: string };
-        throw new Error(body.error ?? `HTTP ${res.status}`);
-      }
+      if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? "failed");
     },
     onSuccess: onAdded,
     onError: (err) => setError(err.message),
   });
-
-  const input =
-    "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950";
 
   return (
     <div className="space-y-3 border-b border-zinc-100 bg-zinc-50 px-5 py-4 dark:border-zinc-800 dark:bg-zinc-950/50">
@@ -213,7 +265,11 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
             key={s.service}
             type="button"
             disabled={!s.connectable}
-            onClick={() => setService(s.service)}
+            onClick={() => {
+              setService(s.service);
+              setValues({});
+              setError(null);
+            }}
             title={s.connectable ? "" : "Not configured on this instance"}
             className={`rounded-full border px-3 py-1 text-sm disabled:opacity-40 ${
               service === s.service
@@ -225,6 +281,8 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
           </button>
         ))}
       </div>
+
+      {selected && <SetupHelp help={selected.setup.help} helpUrl={selected.setup.helpUrl} />}
 
       {selected?.auth === "oauth2" ? (
         <a
@@ -245,26 +303,17 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
           {fields.map((f) => (
             <input
               key={`${service}-${f.key}`}
-              className={input}
-              placeholder={f.placeholder}
+              className={inputClass}
+              type={f.secret ? "password" : "text"}
+              placeholder={f.placeholder ?? f.label}
               aria-label={f.label}
-              value={configValues[f.key] ?? ""}
-              onChange={(e) => setConfigValues((v) => ({ ...v, [f.key]: e.target.value }))}
-              required
+              value={values[f.key] ?? ""}
+              onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+              required={f.required}
             />
           ))}
-          {credentialField && (
-            <input
-              className={input}
-              type="password"
-              placeholder={credentialField.label}
-              title={credentialField.placeholder}
-              value={accessToken}
-              onChange={(e) => setAccessToken(e.target.value)}
-            />
-          )}
           <input
-            className={input}
+            className={inputClass}
             placeholder="Label (optional)"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
@@ -280,5 +329,93 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
         </form>
       )}
     </div>
+  );
+}
+
+function EditConnection({
+  row,
+  service,
+  onDone,
+}: {
+  row: ConnectionRow;
+  service: ServiceInfo | undefined;
+  onDone: () => void;
+}) {
+  const fields = service?.setup.fields ?? [];
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const f of fields) {
+      if (!f.secret) init[f.key] = String((row.config as Record<string, unknown>)[f.key] ?? "");
+    }
+    return init;
+  });
+  const [displayName, setDisplayName] = useState(row.displayName ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const config: Record<string, string> = {};
+      let accessToken: string | undefined;
+      for (const f of fields) {
+        const v = values[f.key];
+        if (v === undefined) continue;
+        if (f.secret) {
+          if (v !== "") accessToken = v; // only set token if the user typed one
+        } else config[f.key] = v;
+      }
+      const res = await api.connections[":id"].$patch({
+        param: { id: row.id },
+        json: {
+          displayName: displayName || row.service,
+          config,
+          ...(accessToken ? { accessToken } : {}),
+        },
+      });
+      if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? "failed");
+    },
+    onSuccess: onDone,
+    onError: (err) => setError(err.message),
+  });
+
+  return (
+    <form
+      className="mt-3 space-y-2 rounded-md bg-zinc-50 p-3 dark:bg-zinc-950/50"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setError(null);
+        save.mutate();
+      }}
+    >
+      {service && <SetupHelp help={service.setup.help} helpUrl={service.setup.helpUrl} />}
+      <input
+        className={inputClass}
+        placeholder="Label"
+        value={displayName}
+        onChange={(e) => setDisplayName(e.target.value)}
+      />
+      {fields.map((f) => (
+        <input
+          key={f.key}
+          className={inputClass}
+          type={f.secret ? "password" : "text"}
+          placeholder={
+            f.secret && row.hasCredential
+              ? "•••••• (leave blank to keep current)"
+              : (f.placeholder ?? f.label)
+          }
+          aria-label={f.label}
+          value={values[f.key] ?? ""}
+          onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+        />
+      ))}
+      {error && <p className="text-sm text-red-500">{error}</p>}
+      <button
+        type="submit"
+        disabled={save.isPending}
+        className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+      >
+        Save
+      </button>
+    </form>
   );
 }

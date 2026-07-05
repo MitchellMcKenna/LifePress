@@ -57,6 +57,24 @@ export const blueskyConnector: Connector = {
   displayName: "Bluesky",
   auth: "none",
   configSchema,
+  setup: {
+    fields: [
+      { key: "handle", label: "Handle", placeholder: "yourname.bsky.social", required: true },
+      {
+        key: "accessToken",
+        label: "App password (optional — enables crossposting)",
+        placeholder: "xxxx-xxxx-xxxx-xxxx",
+        secret: true,
+      },
+    ],
+    help: [
+      "Reading public posts needs no credential — just your handle.",
+      "To CROSSPOST to Bluesky, add an app password:",
+      "Settings → Privacy and security → App passwords → Add app password.",
+      "Use the app password (not your main password) in the field above.",
+    ].join("\n"),
+    helpUrl: "https://bsky.app/settings/app-passwords",
+  },
 
   async poll(ctx) {
     const { handle } = configSchema.parse(ctx.connection.config);

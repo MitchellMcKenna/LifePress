@@ -125,6 +125,25 @@ export interface PublishResult {
   externalId: string;
 }
 
+/** One input field the "add connection" form renders for this connector. */
+export interface ConnectorSetupField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  /** Stored encrypted as the connection's access token (not in config) */
+  secret?: boolean;
+  required?: boolean;
+}
+
+/** UI setup metadata: form fields + collapsible help. Plugin authors ship their own. */
+export interface ConnectorSetup {
+  fields: ConnectorSetupField[];
+  /** Short markdown-ish instructions, shown collapsed by default */
+  help?: string;
+  /** "Learn more" / where-to-get-it link */
+  helpUrl?: string;
+}
+
 export interface Connector {
   /** Registry key and `connections.service` value. Lowercase slug. */
   service: string;
@@ -133,6 +152,8 @@ export interface Connector {
   auth: ConnectorAuth;
   /** Validates `connections.config` for this service */
   configSchema: z.ZodType;
+  /** Form fields + setup help for the "add connection" UI */
+  setup?: ConnectorSetup;
   /** Fetch new raw entries since the persisted cursor state. */
   poll(ctx: PollContext): Promise<PollResult>;
   /**

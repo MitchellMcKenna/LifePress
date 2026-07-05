@@ -102,6 +102,7 @@ export function createApi(
           auth: conn.auth,
           // oauth services are connectable only when app credentials are configured
           connectable: conn.auth !== "oauth2" || broker.has(conn.service),
+          setup: conn.setup ?? { fields: [] },
         })),
       });
     })
@@ -200,27 +201,53 @@ export function createApi(
       zValidator(
         "json",
         z.object({
-          action: z.enum(["pause", "resume", "poll-now"]),
+          // status action (pause/resume/poll-now) OR an edit (config/token/label)
+          action: z.enum(["pause", "resume", "poll-now"]).optional(),
+          displayName: z.string().min(1).max(120).optional(),
+          config: z.record(z.string(), z.unknown()).optional(),
+          /** New/updated token; empty string clears it */
+          accessToken: z.string().max(500).optional(),
         }),
       ),
       async (c) => {
-        const { action } = c.req.valid("json");
+        const body = c.req.valid("json");
         const where = and(
           eq(connections.id, c.req.param("id")),
           eq(connections.userId, c.get("userId")),
         );
-        const patch =
-          action === "pause"
-            ? { status: "paused" as const }
-            : action === "resume"
-              ? { status: "active" as const, errorCount: 0, lastError: null }
-              : { nextPollAt: new Date(), status: "active" as const };
-        const updated = await db
-          .update(connections)
-          .set({ ...patch, updatedAt: new Date() })
-          .where(where)
-          .returning({ id: connections.id });
-        if (updated.length === 0) return c.json({ error: "not found" }, 404);
+        const [row] = await db.select().from(connections).where(where).limit(1);
+        if (!row) return c.json({ error: "not found" }, 404);
+
+        const patch: Record<string, unknown> = { updatedAt: new Date() };
+        if (body.action === "pause") patch.status = "paused";
+        else if (body.action === "resume") {
+          patch.status = "active";
+          patch.errorCount = 0;
+          patch.lastError = null;
+        } else if (body.action === "poll-now") {
+          patch.nextPollAt = new Date();
+          patch.status = "active";
+        }
+        if (body.displayName !== undefined) patch.displayName = body.displayName;
+        if (body.config !== undefined) {
+          const connector = listConnectors().find((x) => x.service === row.service);
+          const merged = { ...(row.config as Record<string, unknown>), ...body.config };
+          const parsed = connector?.configSchema.safeParse(merged);
+          if (parsed && !parsed.success) {
+            return c.json({ error: "invalid config", issues: parsed.error.issues }, 400);
+          }
+          patch.config = parsed?.data ?? merged;
+        }
+        if (body.accessToken !== undefined) {
+          patch.accessTokenEnc = body.accessToken
+            ? encryptSecret(body.accessToken, config.LIFEPRESS_SECRET)
+            : null;
+          // a token change is a re-auth: clear error state
+          patch.status = "active";
+          patch.errorCount = 0;
+          patch.lastError = null;
+        }
+        await db.update(connections).set(patch).where(where);
         return c.json({ ok: true });
       },
     )

@@ -15,6 +15,10 @@ export const hackernewsConnector: Connector = {
   displayName: "Hacker News (favorites)",
   auth: "none",
   configSchema,
+  setup: {
+    fields: [{ key: "username", label: "HN username", placeholder: "pg", required: true }],
+    help: "Your Hacker News username. Imports the stories you've favorited (your favorites are public). No token needed.",
+  },
 
   async poll(ctx) {
     const { username } = configSchema.parse(ctx.connection.config);

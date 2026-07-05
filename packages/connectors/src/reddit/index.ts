@@ -58,6 +58,10 @@ export const redditConnector: Connector = {
   displayName: "Reddit",
   auth: "oauth2",
   configSchema,
+  setup: {
+    fields: [],
+    help: "Connect with the Reddit button (OAuth) — no fields to fill. Requires the instance admin to have set REDDIT_CLIENT_ID/SECRET. Imports your upvoted posts and comments.",
+  },
 
   async poll(ctx) {
     const token = await ctx.getFreshToken();

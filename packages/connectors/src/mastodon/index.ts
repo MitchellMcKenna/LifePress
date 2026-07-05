@@ -37,6 +37,26 @@ export const mastodonConnector: Connector = {
   displayName: "Mastodon",
   auth: "none",
   configSchema,
+  setup: {
+    fields: [
+      { key: "instance", label: "Instance", placeholder: "mastodon.social", required: true },
+      { key: "handle", label: "Handle (without @)", placeholder: "yourname", required: true },
+      {
+        key: "accessToken",
+        label: "Access token (optional — enables crossposting)",
+        placeholder: "paste your access token",
+        secret: true,
+      },
+    ],
+    help: [
+      "Reading public posts needs no token — just instance + handle.",
+      "To CROSSPOST to Mastodon, add an access token:",
+      "1. On your instance: Preferences → Development → New application",
+      "2. Scopes: check write:statuses and write:media",
+      "3. Submit, open the app, copy “Your access token” into the field above.",
+    ].join("\n"),
+    helpUrl: "https://docs.joinmastodon.org/client/token/",
+  },
 
   async poll(ctx) {
     const config = configSchema.parse(ctx.connection.config);

@@ -34,6 +34,10 @@ export const githubConnector: Connector = {
   displayName: "GitHub",
   auth: "none",
   configSchema,
+  setup: {
+    fields: [{ key: "username", label: "GitHub username", placeholder: "octocat", required: true }],
+    help: "Just your GitHub username — reads your public activity (stars, pushes, releases). No token needed.",
+  },
 
   async poll(ctx) {
     const { username } = configSchema.parse(ctx.connection.config);

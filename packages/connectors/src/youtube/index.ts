@@ -57,6 +57,10 @@ export const youtubeConnector: Connector = {
   displayName: "YouTube (likes + favorites)",
   auth: "oauth2",
   configSchema,
+  setup: {
+    fields: [],
+    help: "Connect with the YouTube button (Google OAuth) — no fields to fill. Requires the instance admin to have set GOOGLE_CLIENT_ID/SECRET. Imports your liked and favorited videos. (Your own comments aren't available via the API.)",
+  },
 
   async poll(ctx) {
     const token = await ctx.getFreshToken();
