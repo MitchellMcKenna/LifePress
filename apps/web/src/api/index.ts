@@ -342,12 +342,14 @@ export function createApi(
       zValidator(
         "json",
         z.object({
-          // status action (pause/resume/poll-now) OR an edit (config/token/label)
+          // status action (pause/resume/poll-now) OR an edit (config/token/label/destination)
           action: z.enum(["pause", "resume", "poll-now"]).optional(),
           displayName: z.string().min(1).max(120).optional(),
           config: z.record(z.string(), z.unknown()).optional(),
           /** New/updated token; empty string clears it */
           accessToken: z.string().max(500).optional(),
+          /** Switch what this connection does: 'timeline' (public) | 'reader' (private) */
+          destination: z.enum(["timeline", "reader"]).optional(),
         }),
       ),
       async (c) => {
@@ -359,7 +361,10 @@ export function createApi(
         const [row] = await db.select().from(connections).where(where).limit(1);
         if (!row) return c.json({ error: "not found" }, 404);
 
+        const service = row.service;
+        const isSocial = service === "mastodon" || service === "bluesky";
         const patch: Record<string, unknown> = { updatedAt: new Date() };
+
         if (body.action === "pause") patch.status = "paused";
         else if (body.action === "resume") {
           patch.status = "active";
@@ -370,14 +375,49 @@ export function createApi(
           patch.status = "active";
         }
         if (body.displayName !== undefined) patch.displayName = body.displayName;
-        if (body.config !== undefined) {
-          const connector = listConnectors().find((x) => x.service === row.service);
-          const merged = { ...(row.config as Record<string, unknown>), ...body.config };
-          const parsed = connector?.configSchema.safeParse(merged);
+
+        // Merge config edits; destination change toggles config.feed for social connectors
+        let nextConfig = { ...(row.config as Record<string, unknown>) };
+        if (body.config !== undefined) nextConfig = { ...nextConfig, ...body.config };
+        const switchingDest =
+          body.destination !== undefined && body.destination !== row.destination;
+
+        if (switchingDest) {
+          const dest = body.destination as "timeline" | "reader";
+          if (dest === "reader" && !["rss", "mastodon", "bluesky"].includes(service)) {
+            return c.json({ error: "reader mode supports: rss, mastodon, bluesky" }, 400);
+          }
+          // reader mode on a social connector = authenticated home timeline → needs a token
+          const willHaveToken =
+            body.accessToken !== undefined ? body.accessToken !== "" : row.accessTokenEnc != null;
+          if (dest === "reader" && isSocial && !willHaveToken) {
+            return c.json(
+              {
+                error:
+                  service === "mastodon"
+                    ? "reading your Mastodon home timeline needs an access token (read scope)"
+                    : "reading your Bluesky feed needs an app password",
+              },
+              400,
+            );
+          }
+          patch.destination = dest;
+          if (isSocial) {
+            if (dest === "reader") nextConfig.feed = "home";
+            else delete nextConfig.feed;
+          }
+          // the polled endpoint changes → discard the old cursor and poll soon
+          patch.cursor = null;
+          patch.nextPollAt = new Date();
+        }
+
+        if (body.config !== undefined || switchingDest) {
+          const connector = listConnectors().find((x) => x.service === service);
+          const parsed = connector?.configSchema.safeParse(nextConfig);
           if (parsed && !parsed.success) {
             return c.json({ error: "invalid config", issues: parsed.error.issues }, 400);
           }
-          patch.config = parsed?.data ?? merged;
+          patch.config = parsed?.data ?? nextConfig;
         }
         if (body.accessToken !== undefined) {
           patch.accessTokenEnc = body.accessToken

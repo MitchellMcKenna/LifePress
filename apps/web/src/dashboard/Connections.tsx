@@ -28,6 +28,7 @@ interface ConnectionRow {
   service: string;
   displayName: string | null;
   config: Record<string, unknown>;
+  destination: string;
   hasCredential: boolean;
   canPublish: boolean;
   status: string;
@@ -382,7 +383,11 @@ function EditConnection({
     return init;
   });
   const [displayName, setDisplayName] = useState(row.displayName ?? "");
+  const [destination, setDestination] = useState<"timeline" | "reader">(
+    row.destination === "reader" ? "reader" : "timeline",
+  );
   const [error, setError] = useState<string | null>(null);
+  const readerCapable = READER_CAPABLE.has(row.service);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -401,6 +406,7 @@ function EditConnection({
           displayName: displayName || row.service,
           config,
           ...(accessToken ? { accessToken } : {}),
+          ...(readerCapable ? { destination } : {}),
         },
       });
       if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? "failed");
@@ -408,6 +414,8 @@ function EditConnection({
     onSuccess: onDone,
     onError: (err) => setError(err.message),
   });
+
+  const social = row.service === "mastodon" || row.service === "bluesky";
 
   return (
     <form
@@ -440,6 +448,36 @@ function EditConnection({
           onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
         />
       ))}
+      {readerCapable && (
+        <div className="space-y-1">
+          <div className="flex flex-wrap gap-4 text-sm text-zinc-600 dark:text-zinc-400">
+            <label className="flex items-center gap-1.5">
+              <input
+                type="radio"
+                name={`dest-${row.id}`}
+                checked={destination === "timeline"}
+                onChange={() => setDestination("timeline")}
+              />
+              {social ? "Publish my posts to timeline" : "Publish to my timeline"}
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input
+                type="radio"
+                name={`dest-${row.id}`}
+                checked={destination === "reader"}
+                onChange={() => setDestination("reader")}
+              />
+              {social ? "Read my home feed (Reader)" : "Read privately (Reader)"}
+            </label>
+          </div>
+          {social && destination === "reader" && !row.hasCredential && (
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              Add the {row.service === "mastodon" ? "access token (read scope)" : "app password"}{" "}
+              above to read your home feed.
+            </p>
+          )}
+        </div>
+      )}
       {error && <p className="text-sm text-red-500">{error}</p>}
       <button
         type="submit"
