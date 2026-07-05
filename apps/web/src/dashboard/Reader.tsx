@@ -99,9 +99,35 @@ export function Reader() {
   const items: ReaderItem[] = [...((feed.data?.items ?? []) as ReaderItem[]), ...pages.flat()];
   const unreadCount = feed.data?.unreadCount ?? 0;
 
+  // Following management is collapsed by default so the feed leads
+  const [showFollowing, setShowFollowing] = useState(false);
+  const followingList = useQuery({
+    queryKey: ["following"],
+    queryFn: async () => (await api.following.$get()).json(),
+  });
+  const followingCount = followingList.data?.following?.length;
+
   return (
-    <div className="space-y-6">
-      <Following />
+    <div className="space-y-4">
+      <div className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <button
+          type="button"
+          onClick={() => setShowFollowing(!showFollowing)}
+          className="flex w-full items-center justify-between px-5 py-3 text-sm"
+        >
+          <span className="font-medium">
+            Following{followingCount != null ? ` · ${followingCount}` : ""}
+          </span>
+          <span className="text-zinc-500">
+            {showFollowing ? "Hide" : "Manage · follow someone"}
+          </span>
+        </button>
+        {showFollowing && (
+          <div className="border-t border-zinc-100 dark:border-zinc-800">
+            <Following embedded />
+          </div>
+        )}
+      </div>
 
       <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
         <header className="flex items-center justify-between border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">

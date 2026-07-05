@@ -21,7 +21,7 @@ interface ResolvedActor {
   url: string;
 }
 
-export function Following() {
+export function Following({ embedded = false }: { embedded?: boolean } = {}) {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["following"] });
 
@@ -111,11 +111,21 @@ export function Following() {
 
   const rows = followingQuery.data?.following ?? [];
 
+  const Wrapper = embedded ? "div" : ("section" as const);
+
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <header className="border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
-        <h2 className="font-medium">Following</h2>
-      </header>
+    <Wrapper
+      className={
+        embedded
+          ? ""
+          : "rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+      }
+    >
+      {!embedded && (
+        <header className="border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
+          <h2 className="font-medium">Following</h2>
+        </header>
+      )}
 
       <div className="space-y-3 border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
         <form
@@ -271,6 +281,6 @@ export function Following() {
           </li>
         ))}
       </ul>
-    </section>
+    </Wrapper>
   );
 }
