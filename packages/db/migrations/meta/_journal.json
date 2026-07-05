@@ -43,6 +43,13 @@
       "when": 1783288224285,
       "tag": "0005_bitter_raider",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1783294258830,
+      "tag": "0006_acoustic_silver_fox",
+      "breakpoints": true
     }
   ]
 }

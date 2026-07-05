@@ -368,3 +368,44 @@ export const inboxItems = pgTable(
     index("inbox_items_ap_object_idx").on(t.apObjectId),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// Notifications — inbound interactions on YOUR content (likes, boosts,
+// replies) + new followers, arriving via the federation inbox.
+// ---------------------------------------------------------------------------
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** like | boost | reply | follow */
+    type: text("type").notNull(),
+    /** Dedupe key: like/boost = actor|type|target; reply = note id; follow = actor uri */
+    externalId: text("external_id").notNull(),
+    // Who did it (denormalized, resolved at receipt)
+    actorUri: text("actor_uri").notNull(),
+    actorName: text("actor_name"),
+    actorHandle: text("actor_handle"),
+    actorUrl: text("actor_url"),
+    actorAvatarUrl: text("actor_avatar_url"),
+    // Your content they interacted with (null for follow)
+    targetItemId: bigint("target_item_id", { mode: "number" }).references(() => items.id, {
+      onDelete: "set null",
+    }),
+    targetUri: text("target_uri"),
+    targetSnippet: text("target_snippet"),
+    // reply payload (sanitized)
+    replyUrl: text("reply_url"),
+    replyBodyHtml: text("reply_body_html"),
+    as2: jsonb("as2"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    readAt: timestamptz("read_at"),
+  },
+  (t) => [
+    uniqueIndex("notifications_dedup_idx").on(t.userId, t.externalId),
+    index("notifications_list_idx").on(t.userId, t.createdAt.desc(), t.id.desc()),
+  ],
+);

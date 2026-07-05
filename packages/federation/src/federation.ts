@@ -6,6 +6,7 @@ import {
   Delete,
   Endpoints,
   Follow,
+  Like,
   Note,
   Person,
   Reject,
@@ -19,6 +20,12 @@ import { apActivityLog, type Database, followers, following, items, users } from
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 import type { Sql } from "postgres";
 import { getOrCreateKeyPairs } from "./keys.ts";
+import {
+  handleBoostNotification,
+  handleFollowNotification,
+  handleLikeNotification,
+  handleReplyNotification,
+} from "./notifications-inbox.ts";
 import { itemToNote } from "./objects.ts";
 import {
   handleAccept,
@@ -117,6 +124,8 @@ export function createLifepressFederation({
         })
         .onConflictDoNothing();
 
+      await handleFollowNotification(db, ctx, follow, user.id);
+
       await ctx.sendActivity(
         { identifier: parsed.identifier },
         followerActor,
@@ -152,10 +161,19 @@ export function createLifepressFederation({
     // --- Reader: answers to OUR follows + content from followed actors ---
     .on(Accept, (ctx, accept) => handleAccept(db, ctx, accept))
     .on(Reject, (ctx, reject) => handleReject(db, ctx, reject as unknown as Accept))
-    .on(Create, (ctx, create) => handleCreate(db, ctx, create))
+    .on(Create, async (ctx, create) => {
+      // A reply to our content → notification; a post from a followed actor → reader
+      await handleReplyNotification(db, config, ctx, create);
+      await handleCreate(db, ctx, create);
+    })
     .on(Update, (ctx, update) => handleUpdate(db, ctx, update))
     .on(Delete, (ctx, del) => handleDelete(db, ctx, del))
-    .on(Announce, (ctx, announce) => handleAnnounce(db, federation, config, ctx, announce));
+    .on(Like, (ctx, like) => handleLikeNotification(db, config, ctx, like))
+    .on(Announce, async (ctx, announce) => {
+      // A boost of our content → notification; a boost from a followed actor → reader
+      await handleBoostNotification(db, config, ctx, announce);
+      await handleAnnounce(db, federation, config, ctx, announce);
+    });
 
   // --- Following collection (reader) -----------------------------------------
 

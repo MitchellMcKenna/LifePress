@@ -11,7 +11,8 @@
     "build:app": "vite build",
     "dev:app": "vite",
     "deliver-test": "tsx --env-file=../../.env src/scripts/deliver-test.ts",
-    "reader-test": "tsx --env-file=../../.env src/scripts/reader-test.ts"
+    "reader-test": "tsx --env-file=../../.env src/scripts/reader-test.ts",
+    "notif-test": "tsx --env-file=../../.env src/scripts/notif-test.ts"
   },
   "dependencies": {
     "@fedify/fedify": "^2.3.1",

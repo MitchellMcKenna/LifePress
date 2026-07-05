@@ -18,6 +18,7 @@ import {
   inboxItems,
   items,
   media,
+  notifications,
   users,
 } from "@lifepress/db";
 import { type FedContextData, resolveActor } from "@lifepress/federation";
@@ -1055,7 +1056,64 @@ export function createApi(
         }
         return c.json({ ok: true });
       },
-    );
+    )
+
+    // --- Notifications: interactions on YOUR content + new followers ---
+    .get("/notifications", async (c) => {
+      const userId = c.get("userId");
+      const before = c.req.query("before");
+      const conditions = [eq(notifications.userId, userId)];
+      if (before) {
+        const [ms, id] = before.split(":");
+        const ts = new Date(Number(ms));
+        const beforeId = Number(id);
+        if (!Number.isNaN(ts.getTime()) && !Number.isNaN(beforeId)) {
+          const cursorCond = or(
+            lt(notifications.createdAt, ts),
+            and(eq(notifications.createdAt, ts), lt(notifications.id, beforeId)),
+          );
+          if (cursorCond) conditions.push(cursorCond);
+        }
+      }
+      const rows = await db
+        .select({
+          id: notifications.id,
+          type: notifications.type,
+          actorName: notifications.actorName,
+          actorHandle: notifications.actorHandle,
+          actorUrl: notifications.actorUrl,
+          actorAvatarUrl: notifications.actorAvatarUrl,
+          targetSnippet: notifications.targetSnippet,
+          targetUri: notifications.targetUri,
+          replyUrl: notifications.replyUrl,
+          replyBodyHtml: notifications.replyBodyHtml,
+          createdAt: notifications.createdAt,
+          readAt: notifications.readAt,
+        })
+        .from(notifications)
+        .where(and(...conditions))
+        .orderBy(desc(notifications.createdAt), desc(notifications.id))
+        .limit(41);
+      const page = rows.slice(0, 40);
+      const last = page[page.length - 1];
+      const [unread] = await db
+        .select({ value: count() })
+        .from(notifications)
+        .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
+      return c.json({
+        notifications: page,
+        nextCursor: rows.length > 40 && last ? `${last.createdAt.getTime()}:${last.id}` : null,
+        unreadCount: unread?.value ?? 0,
+      });
+    })
+
+    .post("/notifications/read-all", async (c) => {
+      await db
+        .update(notifications)
+        .set({ readAt: new Date() })
+        .where(and(eq(notifications.userId, c.get("userId")), isNull(notifications.readAt)));
+      return c.json({ ok: true });
+    });
 
   return api;
 }
