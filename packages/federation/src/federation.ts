@@ -1,13 +1,33 @@
 import { createFederation, type Federation } from "@fedify/fedify";
-import { Accept, Create, Endpoints, Follow, Note, Person, Undo } from "@fedify/fedify/vocab";
+import {
+  Accept,
+  Announce,
+  Create,
+  Delete,
+  Endpoints,
+  Follow,
+  Note,
+  Person,
+  Reject,
+  Undo,
+  Update,
+} from "@fedify/fedify/vocab";
 import { PostgresKvStore, PostgresMessageQueue } from "@fedify/postgres";
 import { Temporal } from "@js-temporal/polyfill";
 import type { Config } from "@lifepress/core/config";
-import { apActivityLog, type Database, followers, items, users } from "@lifepress/db";
+import { apActivityLog, type Database, followers, following, items, users } from "@lifepress/db";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 import type { Sql } from "postgres";
 import { getOrCreateKeyPairs } from "./keys.ts";
 import { itemToNote } from "./objects.ts";
+import {
+  handleAccept,
+  handleAnnounce,
+  handleCreate,
+  handleDelete,
+  handleReject,
+  handleUpdate,
+} from "./reader-inbox.ts";
 
 /** No per-request context data yet; db/config are closed over. */
 export type FedContextData = null;
@@ -57,6 +77,7 @@ export function createLifepressFederation({
         endpoints: new Endpoints({ sharedInbox: ctx.getInboxUri() }),
         outbox: ctx.getOutboxUri(identifier),
         followers: ctx.getFollowersUri(identifier),
+        following: ctx.getFollowingUri(identifier),
         publicKey: keys[0]?.cryptographicKey ?? null,
         assertionMethods: keys.map((k) => k.multikey),
         published: Temporal.Instant.fromEpochMilliseconds(user.createdAt.getTime()),
@@ -127,6 +148,35 @@ export function createLifepressFederation({
       await db
         .delete(followers)
         .where(and(eq(followers.userId, user.id), eq(followers.actorUri, undo.actorId.href)));
+    })
+    // --- Reader: answers to OUR follows + content from followed actors ---
+    .on(Accept, (ctx, accept) => handleAccept(db, ctx, accept))
+    .on(Reject, (ctx, reject) => handleReject(db, ctx, reject as unknown as Accept))
+    .on(Create, (ctx, create) => handleCreate(db, ctx, create))
+    .on(Update, (ctx, update) => handleUpdate(db, ctx, update))
+    .on(Delete, (ctx, del) => handleDelete(db, ctx, del))
+    .on(Announce, (ctx, announce) => handleAnnounce(db, federation, config, ctx, announce));
+
+  // --- Following collection (reader) -----------------------------------------
+
+  federation
+    .setFollowingDispatcher("/users/{identifier}/following", async (_ctx, identifier) => {
+      const user = await findUserByUsername(db, identifier);
+      if (!user) return null;
+      const rows = await db
+        .select({ actorUri: following.actorUri })
+        .from(following)
+        .where(and(eq(following.userId, user.id), eq(following.state, "accepted")));
+      return { items: rows.map((r) => new URL(r.actorUri)) };
+    })
+    .setCounter(async (_ctx, identifier) => {
+      const user = await findUserByUsername(db, identifier);
+      if (!user) return null;
+      const [row] = await db
+        .select({ value: count() })
+        .from(following)
+        .where(and(eq(following.userId, user.id), eq(following.state, "accepted")));
+      return row?.value ?? 0;
     });
 
   // --- Objects: items served as AS2 Notes ------------------------------------

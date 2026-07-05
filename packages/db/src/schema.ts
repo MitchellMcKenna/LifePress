@@ -82,6 +82,8 @@ export const connections = pgTable(
     refreshTokenEnc: bytea("refresh_token_enc"),
     tokenExpiresAt: timestamptz("token_expires_at"),
     scopes: text("scopes").array(),
+    /** Where polled items go: 'timeline' (public) | 'reader' (private inbox) */
+    destination: text("destination").notNull().default("timeline"),
     /** active | paused | error | reauth_required */
     status: text("status").notNull().default("active"),
     pollIntervalS: integer("poll_interval_s").notNull().default(900),
@@ -267,3 +269,86 @@ export const apActivityLog = pgTable(
 );
 
 export * from "./auth-schema.ts";
+
+// ---------------------------------------------------------------------------
+// Reader (M5): remote actors the user follows + their posts (PRIVATE data,
+// deliberately separate from the public `items` timeline)
+// ---------------------------------------------------------------------------
+
+export const following = pgTable(
+  "following",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Canonical remote actor id (AP id URI) */
+    actorUri: text("actor_uri").notNull(),
+    /** @user@host, resolved at follow time */
+    handle: text("handle"),
+    // Cached remote profile (refreshed on follow)
+    name: text("name"),
+    avatarUrl: text("avatar_url"),
+    summaryHtml: text("summary_html"),
+    /** Actor's HTML profile page (Person.url) */
+    url: text("url"),
+    inboxUrl: text("inbox_url").notNull(),
+    sharedInboxUrl: text("shared_inbox_url"),
+    /** Our Follow activity URI (#follows/<rowId> fragment); matches inbound Accept/Reject */
+    followActivityId: text("follow_activity_id"),
+    /** pending | accepted | rejected | unfollowing */
+    state: text("state").notNull().default("pending"),
+    acceptedAt: timestamptz("accepted_at"),
+    lastAttemptAt: timestamptz("last_attempt_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("following_user_actor_idx").on(t.userId, t.actorUri),
+    // Inbound fan-out: "which local users follow this sender?"
+    index("following_actor_idx").on(t.actorUri),
+  ],
+);
+
+export const inboxItems = pgTable(
+  "inbox_items",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** 'ap' | 'rss' */
+    source: text("source").notNull(),
+    followingId: uuid("following_id").references(() => following.id, { onDelete: "set null" }),
+    connectionId: uuid("connection_id").references(() => connections.id, { onDelete: "cascade" }),
+    /** AP object id (Note URI); used by Update/Delete matching. NULL for rss. */
+    apObjectId: text("ap_object_id"),
+    /** Dedupe key: AP object id / Announce activity id / RSS guid */
+    externalId: text("external_id").notNull(),
+    objectType: text("object_type").notNull(),
+    as2: jsonb("as2").notNull(),
+    // Denormalized author (Announce author ≠ followed actor)
+    authorName: text("author_name"),
+    authorHandle: text("author_handle"),
+    authorUrl: text("author_url"),
+    authorAvatarUrl: text("author_avatar_url"),
+    /** { name, handle, url } of the followed actor who Announced */
+    boostedBy: jsonb("boosted_by"),
+    // Render columns — sanitized at write time
+    title: text("title"),
+    summaryHtml: text("summary_html"),
+    bodyHtml: text("body_html"),
+    url: text("url"),
+    imageUrl: text("image_url"),
+    publishedAt: timestamptz("published_at").notNull(),
+    receivedAt: timestamptz("received_at").notNull().defaultNow(),
+    readAt: timestamptz("read_at"),
+    /** Remote Delete → tombstone (filtered from feed, kept for stable pagination) */
+    deletedAt: timestamptz("deleted_at"),
+  },
+  (t) => [
+    uniqueIndex("inbox_items_dedup_idx").on(t.userId, t.externalId),
+    index("inbox_items_feed_idx").on(t.userId, t.publishedAt.desc(), t.id.desc()),
+    index("inbox_items_ap_object_idx").on(t.apObjectId),
+  ],
+);

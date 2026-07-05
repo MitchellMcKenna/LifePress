@@ -10,13 +10,15 @@
     "follow-test": "tsx --env-file=../../.env src/scripts/follow-test.ts",
     "build:app": "vite build",
     "dev:app": "vite",
-    "deliver-test": "tsx --env-file=../../.env src/scripts/deliver-test.ts"
+    "deliver-test": "tsx --env-file=../../.env src/scripts/deliver-test.ts",
+    "reader-test": "tsx --env-file=../../.env src/scripts/reader-test.ts"
   },
   "dependencies": {
     "@fedify/fedify": "^2.3.1",
     "@fedify/hono": "^2.3.1",
     "@hono/node-server": "^1.14.0",
     "@hono/zod-validator": "^0.8.0",
+    "@js-temporal/polyfill": "^0.5.1",
     "@lifepress/connectors": "workspace:*",
     "@lifepress/core": "workspace:*",
     "@lifepress/db": "workspace:*",

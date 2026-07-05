@@ -46,6 +46,13 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
   allowedSchemes: ["http", "https", "mailto"],
 };
 
+/** Sanitize remote/untrusted HTML (AP content, actor bios, feed bodies). */
+export function sanitizeRemoteHtml(html: string): string;
+export function sanitizeRemoteHtml(html: string | null | undefined): string | null;
+export function sanitizeRemoteHtml(html: string | null | undefined): string | null {
+  return html == null ? null : sanitizeHtml(html, SANITIZE_OPTIONS);
+}
+
 export const sanitizeMiddleware: IngestMiddleware = async (item, _ctx, next) => {
   const clean = (html: string | null | undefined) =>
     html == null ? html : sanitizeHtml(html, SANITIZE_OPTIONS);

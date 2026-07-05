@@ -1,12 +1,22 @@
 /**
  * Dashboard JSON API. Session-guarded; typed end-to-end via hono/client.
  */
+import type { Federation } from "@fedify/fedify";
 import { zValidator } from "@hono/zod-validator";
 import { listConnectors } from "@lifepress/connectors";
 import type { Config, JobQueue, TokenBroker } from "@lifepress/core";
 import { encryptSecret, getEntitlements } from "@lifepress/core";
-import { connections, type Database, items, media, users } from "@lifepress/db";
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import {
+  connections,
+  type Database,
+  following,
+  inboxItems,
+  items,
+  media,
+  users,
+} from "@lifepress/db";
+import { type FedContextData, resolveActor } from "@lifepress/federation";
+import { and, count, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Auth } from "../auth.ts";
@@ -29,6 +39,7 @@ export function createApi(
   broker: TokenBroker,
   queue: JobQueue,
   storage: MediaStorage,
+  fed: Federation<FedContextData>,
 ) {
   const api = new Hono<ApiEnv>()
     // --- session guard (everything below requires a logged-in user) ---
@@ -115,6 +126,7 @@ export function createApi(
           service: connections.service,
           displayName: connections.displayName,
           config: connections.config,
+          destination: connections.destination,
           hasCredential: sql<boolean>`${connections.accessTokenEnc} IS NOT NULL`,
           status: connections.status,
           pollIntervalS: connections.pollIntervalS,
@@ -147,6 +159,8 @@ export function createApi(
           config: z.record(z.string(), z.unknown()).default({}),
           /** Personal access token / app password (enables crossposting) */
           accessToken: z.string().max(500).optional(),
+          /** 'timeline' (public, default) | 'reader' (private inbox) */
+          destination: z.enum(["timeline", "reader"]).default("timeline"),
         }),
       ),
       async (c) => {
@@ -155,6 +169,9 @@ export function createApi(
         if (!connector) return c.json({ error: `unknown service "${body.service}"` }, 400);
         if (connector.auth === "oauth2") {
           return c.json({ error: "oauth services connect via /auth/connect/:service" }, 400);
+        }
+        if (body.destination === "reader" && !["rss"].includes(body.service)) {
+          return c.json({ error: "reader subscriptions currently support: rss" }, 400);
         }
         const [me] = await db
           .select({ settings: users.settings })
@@ -188,6 +205,7 @@ export function createApi(
             accessTokenEnc: body.accessToken
               ? encryptSecret(body.accessToken, config.LIFEPRESS_SECRET)
               : null,
+            destination: body.destination,
             status: "active",
             nextPollAt: new Date(),
           })
@@ -417,6 +435,214 @@ export function createApi(
         },
         users: userList,
       });
+    })
+
+    // --- Reader: following management ---
+    .post(
+      "/following/resolve",
+      zValidator("json", z.object({ query: z.string().min(2).max(500) })),
+      async (c) => {
+        const [me] = await db
+          .select({ username: users.username })
+          .from(users)
+          .where(eq(users.id, c.get("userId")))
+          .limit(1);
+        if (!me) return c.json({ error: "no user" }, 400);
+        const actor = await resolveActor(fed, config, me.username, c.req.valid("json").query);
+        if (!actor) return c.json({ error: "could not resolve that handle or URL" }, 404);
+        const [existing] = await db
+          .select({ id: following.id, state: following.state })
+          .from(following)
+          .where(and(eq(following.userId, c.get("userId")), eq(following.actorUri, actor.actorUri)))
+          .limit(1);
+        return c.json({ actor, alreadyFollowing: existing?.state ?? null });
+      },
+    )
+
+    .get("/following", async (c) => {
+      const rows = await db
+        .select({
+          id: following.id,
+          actorUri: following.actorUri,
+          handle: following.handle,
+          name: following.name,
+          avatarUrl: following.avatarUrl,
+          url: following.url,
+          state: following.state,
+          acceptedAt: following.acceptedAt,
+          createdAt: following.createdAt,
+        })
+        .from(following)
+        .where(eq(following.userId, c.get("userId")))
+        .orderBy(desc(following.createdAt));
+      return c.json({ following: rows });
+    })
+
+    .post("/following", zValidator("json", z.object({ actorUri: z.url() })), async (c) => {
+      const [me] = await db
+        .select({ username: users.username })
+        .from(users)
+        .where(eq(users.id, c.get("userId")))
+        .limit(1);
+      if (!me) return c.json({ error: "no user" }, 400);
+      // Re-resolve for fresh profile + validity (never trust client payloads)
+      const actor = await resolveActor(fed, config, me.username, c.req.valid("json").actorUri);
+      if (!actor) return c.json({ error: "could not resolve actor" }, 404);
+      if (new URL(actor.actorUri).href.startsWith(config.PUBLIC_URL)) {
+        return c.json({ error: "that's you" }, 400);
+      }
+      const [created] = await db
+        .insert(following)
+        .values({
+          userId: c.get("userId"),
+          actorUri: actor.actorUri,
+          handle: actor.handle,
+          name: actor.name,
+          avatarUrl: actor.avatarUrl,
+          summaryHtml: actor.summaryHtml,
+          url: actor.url,
+          inboxUrl: actor.inboxUrl,
+          sharedInboxUrl: actor.sharedInboxUrl,
+          state: "pending",
+        })
+        .onConflictDoNothing()
+        .returning({ id: following.id });
+      if (!created) return c.json({ error: "already following" }, 409);
+      await queue.send(
+        "send-follow",
+        { followingId: created.id },
+        { singletonKey: `follow-${created.id}` },
+      );
+      return c.json({ id: created.id }, 201);
+    })
+
+    .post("/following/:id/retry", async (c) => {
+      const [row] = await db
+        .select()
+        .from(following)
+        .where(and(eq(following.id, c.req.param("id")), eq(following.userId, c.get("userId"))))
+        .limit(1);
+      if (!row) return c.json({ error: "not found" }, 404);
+      if (row.state === "accepted") return c.json({ error: "already accepted" }, 400);
+      await db
+        .update(following)
+        .set({ state: "pending", updatedAt: new Date() })
+        .where(eq(following.id, row.id));
+      await queue.send(
+        "send-follow",
+        { followingId: row.id },
+        { singletonKey: `follow-${row.id}-r${Date.now()}` },
+      );
+      return c.json({ ok: true });
+    })
+
+    .delete("/following/:id", async (c) => {
+      const [row] = await db
+        .select()
+        .from(following)
+        .where(and(eq(following.id, c.req.param("id")), eq(following.userId, c.get("userId"))))
+        .limit(1);
+      if (!row) return c.json({ error: "not found" }, 404);
+      if (row.state === "accepted" || (row.state === "pending" && row.followActivityId)) {
+        await db
+          .update(following)
+          .set({ state: "unfollowing", updatedAt: new Date() })
+          .where(eq(following.id, row.id));
+        await queue.send(
+          "send-unfollow",
+          { followingId: row.id },
+          { singletonKey: `unfollow-${row.id}` },
+        );
+      } else {
+        await db.delete(following).where(eq(following.id, row.id));
+      }
+      return c.json({ ok: true });
+    })
+
+    // --- Reader: the feed ---
+    .get("/reader", async (c) => {
+      const userId = c.get("userId");
+      const unreadOnly = c.req.query("unread") === "1";
+      const before = c.req.query("before");
+      const conditions = [eq(inboxItems.userId, userId), isNull(inboxItems.deletedAt)];
+      if (unreadOnly) conditions.push(isNull(inboxItems.readAt));
+      if (before) {
+        const [ms, id] = before.split(":");
+        const ts = new Date(Number(ms));
+        const beforeId = Number(id);
+        if (!Number.isNaN(ts.getTime()) && !Number.isNaN(beforeId)) {
+          const cursorCond = or(
+            lt(inboxItems.publishedAt, ts),
+            and(eq(inboxItems.publishedAt, ts), lt(inboxItems.id, beforeId)),
+          );
+          if (cursorCond) conditions.push(cursorCond);
+        }
+      }
+      const rows = await db
+        .select({
+          id: inboxItems.id,
+          source: inboxItems.source,
+          objectType: inboxItems.objectType,
+          authorName: inboxItems.authorName,
+          authorHandle: inboxItems.authorHandle,
+          authorUrl: inboxItems.authorUrl,
+          authorAvatarUrl: inboxItems.authorAvatarUrl,
+          boostedBy: inboxItems.boostedBy,
+          title: inboxItems.title,
+          summaryHtml: inboxItems.summaryHtml,
+          bodyHtml: inboxItems.bodyHtml,
+          url: inboxItems.url,
+          imageUrl: inboxItems.imageUrl,
+          publishedAt: inboxItems.publishedAt,
+          readAt: inboxItems.readAt,
+        })
+        .from(inboxItems)
+        .where(and(...conditions))
+        .orderBy(desc(inboxItems.publishedAt), desc(inboxItems.id))
+        .limit(41);
+      const page = rows.slice(0, 40);
+      const last = page[page.length - 1];
+      const [unread] = await db
+        .select({ value: count() })
+        .from(inboxItems)
+        .where(
+          and(
+            eq(inboxItems.userId, userId),
+            isNull(inboxItems.readAt),
+            isNull(inboxItems.deletedAt),
+          ),
+        );
+      return c.json({
+        items: page,
+        nextCursor: rows.length > 40 && last ? `${last.publishedAt.getTime()}:${last.id}` : null,
+        unreadCount: unread?.value ?? 0,
+      });
+    })
+
+    .patch(
+      "/reader/:id",
+      zValidator("json", z.object({ action: z.enum(["read", "unread"]) })),
+      async (c) => {
+        const { action } = c.req.valid("json");
+        await db
+          .update(inboxItems)
+          .set({ readAt: action === "read" ? new Date() : null })
+          .where(
+            and(
+              eq(inboxItems.id, Number(c.req.param("id"))),
+              eq(inboxItems.userId, c.get("userId")),
+            ),
+          );
+        return c.json({ ok: true });
+      },
+    )
+
+    .post("/reader/read-all", async (c) => {
+      await db
+        .update(inboxItems)
+        .set({ readAt: new Date() })
+        .where(and(eq(inboxItems.userId, c.get("userId")), isNull(inboxItems.readAt)));
+      return c.json({ ok: true });
     });
 
   return api;

@@ -1,1 +1,22 @@
 @import "tailwindcss";
+
+/* Remote HTML in the reader: constrain whatever arrives */
+.reader-content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  margin-top: 0.25rem;
+}
+.reader-content a {
+  text-decoration: underline;
+}
+.reader-content p {
+  margin: 0.25rem 0;
+}
+.reader-content {
+  overflow-wrap: break-word;
+}
+.reader-content blockquote {
+  border-left: 3px solid rgb(161 161 170 / 0.4);
+  padding-left: 0.75rem;
+}

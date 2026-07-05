@@ -15,6 +15,20 @@
       "when": 1783143240986,
       "tag": "0001_unusual_lily_hollister",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1783233610891,
+      "tag": "0002_omniscient_tempest",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1783233648948,
+      "tag": "0003_early_shriek",
+      "breakpoints": true
     }
   ]
 }

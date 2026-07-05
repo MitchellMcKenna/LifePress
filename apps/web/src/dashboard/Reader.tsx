@@ -1,0 +1,216 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api } from "./api.ts";
+import { Following } from "./Following.tsx";
+
+interface ReaderItem {
+  id: number;
+  source: string;
+  objectType: string;
+  authorName: string | null;
+  authorHandle: string | null;
+  authorUrl: string | null;
+  authorAvatarUrl: string | null;
+  boostedBy: { name?: string | null; handle?: string | null; url?: string | null } | null;
+  title: string | null;
+  summaryHtml: string | null;
+  bodyHtml: string | null;
+  url: string | null;
+  imageUrl: string | null;
+  publishedAt: string;
+  readAt: string | null;
+}
+
+function timeAgo(iso: string): string {
+  const diffS = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (diffS < 3600) return `${Math.max(1, Math.round(diffS / 60))}m`;
+  if (diffS < 86400) return `${Math.round(diffS / 3600)}h`;
+  return `${Math.round(diffS / 86400)}d`;
+}
+
+export function Reader() {
+  const queryClient = useQueryClient();
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [pages, setPages] = useState<ReaderItem[][]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+
+  const feed = useQuery({
+    queryKey: ["reader", unreadOnly],
+    queryFn: async () => {
+      const res = await api.reader.$get({
+        query: unreadOnly ? { unread: "1" } : {},
+      });
+      const data = await res.json();
+      setPages([]); // reset pagination on refetch
+      setCursor(data.nextCursor);
+      return data;
+    },
+    refetchInterval: 60_000,
+  });
+
+  const loadMore = useMutation({
+    mutationFn: async () => {
+      if (!cursor) return null;
+      const res = await api.reader.$get({
+        query: { before: cursor, ...(unreadOnly ? { unread: "1" } : {}) },
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (data) {
+        setPages((p) => [...p, data.items as ReaderItem[]]);
+        setCursor(data.nextCursor);
+      }
+    },
+  });
+
+  const markRead = useMutation({
+    mutationFn: async (vars: { id: number; action: "read" | "unread" }) =>
+      api.reader[":id"].$patch({ param: { id: String(vars.id) }, json: { action: vars.action } }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["reader"] }),
+  });
+  const readAll = useMutation({
+    mutationFn: async () => api.reader["read-all"].$post(),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["reader"] }),
+  });
+
+  const items: ReaderItem[] = [...((feed.data?.items ?? []) as ReaderItem[]), ...pages.flat()];
+  const unreadCount = feed.data?.unreadCount ?? 0;
+
+  return (
+    <div className="space-y-6">
+      <Following />
+
+      <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <header className="flex items-center justify-between border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
+          <h2 className="font-medium">
+            Feed{" "}
+            {unreadCount > 0 && (
+              <span className="ml-1 rounded-full bg-zinc-900 px-2 py-0.5 text-xs text-white dark:bg-zinc-100 dark:text-zinc-900">
+                {unreadCount}
+              </span>
+            )}
+          </h2>
+          <div className="flex gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setUnreadOnly(!unreadOnly)}
+              className={`rounded border px-2 py-1 ${
+                unreadOnly
+                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
+                  : "border-zinc-300 dark:border-zinc-700"
+              }`}
+            >
+              Unread only
+            </button>
+            <button
+              type="button"
+              onClick={() => readAll.mutate()}
+              className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+            >
+              Mark all read
+            </button>
+          </div>
+        </header>
+
+        {items.length === 0 && !feed.isLoading && (
+          <p className="px-5 py-10 text-center text-sm text-zinc-400">
+            {unreadOnly ? "All caught up." : "Nothing here yet — follow someone above."}
+          </p>
+        )}
+
+        <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+          {items.map((item) => (
+            <li
+              key={item.id}
+              className={`px-5 py-4 ${item.readAt ? "opacity-60" : ""}`}
+              onClick={() => {
+                if (!item.readAt) markRead.mutate({ id: item.id, action: "read" });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !item.readAt) {
+                  markRead.mutate({ id: item.id, action: "read" });
+                }
+              }}
+            >
+              {item.boostedBy && (
+                <p className="mb-1 text-xs text-zinc-500">
+                  Boosted by {item.boostedBy.name ?? item.boostedBy.handle}
+                </p>
+              )}
+              <div className="flex items-center gap-2">
+                {item.authorAvatarUrl ? (
+                  <img src={item.authorAvatarUrl} alt="" className="h-6 w-6 rounded-full" />
+                ) : (
+                  <div className="h-6 w-6 rounded-full bg-zinc-200 dark:bg-zinc-700" />
+                )}
+                <span className="text-sm font-medium">
+                  {item.authorName ?? item.authorHandle ?? item.source}
+                </span>
+                {item.authorHandle && (
+                  <span className="text-xs text-zinc-500">{item.authorHandle}</span>
+                )}
+                <span className="ml-auto flex items-center gap-2 text-xs text-zinc-400">
+                  {!item.readAt && <span className="h-2 w-2 rounded-full bg-sky-500" />}
+                  {item.url ? (
+                    <a href={item.url} target="_blank" rel="noreferrer" className="underline">
+                      {timeAgo(item.publishedAt)}
+                    </a>
+                  ) : (
+                    timeAgo(item.publishedAt)
+                  )}
+                </span>
+              </div>
+              {item.title && (
+                <h3 className="mt-1 text-sm font-semibold">
+                  {item.url ? (
+                    <a href={item.url} target="_blank" rel="noreferrer">
+                      {item.title}
+                    </a>
+                  ) : (
+                    item.title
+                  )}
+                </h3>
+              )}
+              {item.bodyHtml && (
+                <div
+                  className="reader-content mt-1 text-sm"
+                  // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized at write time server-side
+                  dangerouslySetInnerHTML={{ __html: item.bodyHtml }}
+                />
+              )}
+              {!item.bodyHtml && item.summaryHtml && (
+                <div
+                  className="reader-content mt-1 text-sm text-zinc-600 dark:text-zinc-400"
+                  // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized at write time server-side
+                  dangerouslySetInnerHTML={{ __html: item.summaryHtml }}
+                />
+              )}
+              {item.imageUrl && !item.bodyHtml?.includes("<img") && (
+                <img
+                  src={item.imageUrl}
+                  alt=""
+                  loading="lazy"
+                  className="mt-2 max-h-80 rounded-md object-cover"
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+
+        {cursor && (
+          <div className="border-t border-zinc-100 px-5 py-3 text-center dark:border-zinc-800">
+            <button
+              type="button"
+              disabled={loadMore.isPending}
+              onClick={() => loadMore.mutate()}
+              className="text-sm text-zinc-500 underline hover:text-zinc-900 disabled:opacity-50 dark:hover:text-zinc-100"
+            >
+              {loadMore.isPending ? "Loading…" : "Load more"}
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

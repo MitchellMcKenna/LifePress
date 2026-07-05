@@ -47,7 +47,7 @@ app.get("/healthz", (c) => c.json({ ok: true }));
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
 // Dashboard API + OAuth connect flows
-app.route("/api/v1", createApi(db, auth, config, broker, queue, storage));
+app.route("/api/v1", createApi(db, auth, config, broker, queue, storage, fed));
 app.route("/", createConnectRoutes(db, auth, config, broker));
 
 // Uploaded media (local driver); root must be cwd-relative for serveStatic

@@ -6,6 +6,7 @@
 import { type ConnectionState, getConnector } from "@lifepress/connectors";
 import {
   type Config,
+  deliverToInbox,
   getFreshAccessToken,
   type IngestContext,
   isSyndicated,
@@ -80,6 +81,16 @@ export async function pollConnection(
         if (await isSyndicated(db, row.userId, normalized.externalId)) continue;
         const processed = await runIngestPipeline(normalized, ingestCtx);
         if (!processed) continue;
+        if (row.destination === "reader") {
+          // Private reading data — never touches the public timeline or federation
+          const delivered = await deliverToInbox(db, processed, {
+            userId: row.userId,
+            connectionId: row.id,
+            authorName: row.displayName,
+          });
+          if (delivered.status === "created") createdCount++;
+          continue;
+        }
         const published = await publishItem(db, processed, ingestCtx);
         if (published.status === "created") {
           createdCount++;

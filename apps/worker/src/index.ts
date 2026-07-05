@@ -8,6 +8,7 @@ import { configure, getConsoleSink } from "@logtape/logtape";
 import postgres from "postgres";
 import { type CrosspostJobData, crosspostItem } from "./jobs/crosspost.ts";
 import { type FederateJobData, federateDelete, federateItem } from "./jobs/federate.ts";
+import { type FollowJobData, sendFollow, sendUnfollow } from "./jobs/follow.ts";
 import { type PollJobData, pollConnection } from "./jobs/poll.ts";
 import { schedulerTick } from "./jobs/scheduler.ts";
 
@@ -46,6 +47,8 @@ async function main() {
   await queue.work<CrosspostJobData>("crosspost-item", (data) =>
     crosspostItem(db, config, broker, safeFetch, data),
   );
+  await queue.work<FollowJobData>("send-follow", (data) => sendFollow(db, fed, config, data));
+  await queue.work<FollowJobData>("send-unfollow", (data) => sendUnfollow(db, fed, config, data));
   console.log("[worker] polling scheduler + federation delivery active");
 
   // Fedify's message queue consumer: inbox processing + outbound delivery.

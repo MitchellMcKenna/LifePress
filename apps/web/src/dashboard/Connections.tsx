@@ -224,10 +224,14 @@ export function Connections() {
   );
 }
 
+/** Services that can feed the private Reader instead of the public timeline */
+const READER_CAPABLE = new Set(["rss"]);
+
 function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded: () => void }) {
   const [service, setService] = useState(services[0]?.service ?? "rss");
   const [values, setValues] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState("");
+  const [destination, setDestination] = useState<"timeline" | "reader">("timeline");
   const [error, setError] = useState<string | null>(null);
 
   const selected = services.find((s) => s.service === service);
@@ -248,6 +252,7 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
           service,
           ...(displayName ? { displayName } : {}),
           ...(accessToken ? { accessToken } : {}),
+          destination: READER_CAPABLE.has(service) ? destination : "timeline",
           config,
         },
       });
@@ -318,6 +323,28 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
           />
+          {READER_CAPABLE.has(service) && (
+            <div className="flex gap-4 text-sm text-zinc-600 dark:text-zinc-400">
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="destination"
+                  checked={destination === "timeline"}
+                  onChange={() => setDestination("timeline")}
+                />
+                Publish to my timeline
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="destination"
+                  checked={destination === "reader"}
+                  onChange={() => setDestination("reader")}
+                />
+                Read privately (Reader)
+              </label>
+            </div>
+          )}
           {error && <p className="text-sm text-red-500">{error}</p>}
           <button
             type="submit"
