@@ -1,9 +1,14 @@
 /**
- * poll-connection — run one connection's connector, ingest new entries,
- * persist cursor state, and schedule the next poll adaptively.
+ * poll-connection — run one connection's connector for each enabled flow,
+ * ingest new entries, persist cursor state, schedule the next poll adaptively.
+ *
+ * A connection can run multiple flows (social connectors): 'timeline' mirrors
+ * your own posts to the public timeline, 'reader' reads your home feed into
+ * the private inbox. Single-flow connections (RSS, one-mode social) keep the
+ * original single-cursor path unchanged.
  */
 
-import { type ConnectionState, getConnector } from "@lifepress/connectors";
+import { type ConnectionState, getConnector, type PollResult } from "@lifepress/connectors";
 import {
   type Config,
   deliverToInbox,
@@ -48,64 +53,88 @@ export async function pollConnection(
     return;
   }
 
-  const state: ConnectionState = {
-    id: row.id,
+  const flowKeys =
+    Array.isArray(row.flows) && row.flows.length > 0 ? row.flows : [row.destination ?? "timeline"];
+  const multi = flowKeys.length > 1;
+  const isSocial = row.service === "mastodon" || row.service === "bluesky";
+  const baseConfig = (row.config ?? {}) as Record<string, unknown>;
+  const ingestCtx: IngestContext = {
     userId: row.userId,
+    connectionId: row.id,
     service: row.service,
-    config: (row.config ?? {}) as Record<string, unknown>,
-    etag: row.etag,
-    lastModified: row.lastModified,
-    cursor: row.cursor,
+    filters: (baseConfig.filters ?? {}) as Record<string, unknown>,
   };
 
   const now = new Date();
   try {
-    const result = await connector.poll({
-      connection: state,
-      fetch: fetchImpl,
-      getFreshToken: () => getFreshAccessToken(db, config, broker, row),
-    });
-
     let createdCount = 0;
-    const ingestCtx: IngestContext = {
-      userId: row.userId,
-      connectionId: row.id,
-      service: row.service,
-      filters: (state.config.filters ?? {}) as Record<string, unknown>,
-    };
-    for (const entry of result.entries) {
-      try {
-        const normalized = connector.normalize(entry, state);
-        if (!normalized) continue;
-        // Loop prevention: never re-ingest our own syndicated copies
-        if (await isSyndicated(db, row.userId, normalized.externalId)) continue;
-        const processed = await runIngestPipeline(normalized, ingestCtx);
-        if (!processed) continue;
-        if (row.destination === "reader") {
-          // Private reading data — never touches the public timeline or federation
-          const delivered = await deliverToInbox(db, processed, {
-            userId: row.userId,
-            connectionId: row.id,
-            service: row.service,
-            authorName: row.displayName,
-          });
-          if (delivered.status === "created") createdCount++;
-          continue;
-        }
-        const published = await publishItem(db, processed, ingestCtx);
-        if (published.status === "created") {
-          createdCount++;
-          if (published.itemId != null) {
-            await queue.send(
-              "federate-item",
-              { itemId: published.itemId },
-              { singletonKey: `federate-${published.itemId}` },
-            );
-          }
-        }
-      } catch (err) {
-        console.error(`[poll] entry failed (${row.service}/${entry.id}):`, err);
+    let singleResult: PollResult | null = null;
+    let mergedConfigPatch: Record<string, unknown> | null = null;
+    let minIntervalS: number | undefined;
+    const nextFlowCursors: Record<string, unknown> = { ...(row.flowCursors ?? {}) };
+
+    for (const flowKey of flowKeys) {
+      // Social connectors: reader flow = home timeline, timeline flow = own posts
+      const feed = isSocial ? (flowKey === "reader" ? "home" : "user") : undefined;
+      const flowConfig = feed ? { ...baseConfig, feed } : baseConfig;
+      const state: ConnectionState = {
+        id: row.id,
+        userId: row.userId,
+        service: row.service,
+        config: flowConfig,
+        // etag/lastModified only used by single-flow connectors (RSS)
+        etag: multi ? null : row.etag,
+        lastModified: multi ? null : row.lastModified,
+        cursor: multi ? (nextFlowCursors[flowKey] ?? null) : row.cursor,
+      };
+
+      const result = await connector.poll({
+        connection: state,
+        fetch: fetchImpl,
+        getFreshToken: () => getFreshAccessToken(db, config, broker, row),
+      });
+      if (!multi) singleResult = result;
+      if (result.minIntervalS) minIntervalS = Math.max(minIntervalS ?? 0, result.minIntervalS);
+      if (result.configPatch) {
+        mergedConfigPatch = { ...(mergedConfigPatch ?? {}), ...result.configPatch };
       }
+
+      for (const entry of result.entries) {
+        try {
+          const normalized = connector.normalize(entry, state);
+          if (!normalized) continue;
+          // Loop prevention: never re-ingest our own syndicated copies
+          if (await isSyndicated(db, row.userId, normalized.externalId)) continue;
+          const processed = await runIngestPipeline(normalized, ingestCtx);
+          if (!processed) continue;
+          if (flowKey === "reader") {
+            // Private reading data — never touches the public timeline or federation
+            const delivered = await deliverToInbox(db, processed, {
+              userId: row.userId,
+              connectionId: row.id,
+              service: row.service,
+              authorName: row.displayName,
+            });
+            if (delivered.status === "created") createdCount++;
+          } else {
+            const published = await publishItem(db, processed, ingestCtx);
+            if (published.status === "created") {
+              createdCount++;
+              if (published.itemId != null) {
+                await queue.send(
+                  "federate-item",
+                  { itemId: published.itemId },
+                  { singletonKey: `federate-${published.itemId}` },
+                );
+              }
+            }
+          }
+        } catch (err) {
+          console.error(`[poll] entry failed (${row.service}/${flowKey}/${entry.id}):`, err);
+        }
+      }
+
+      if (multi && result.cursor !== undefined) nextFlowCursors[flowKey] = result.cursor;
     }
 
     // Adaptive interval: reset on activity, decay when quiet, respect service minimum
@@ -114,18 +143,23 @@ export async function pollConnection(
       createdCount > 0
         ? BASE_INTERVAL_S
         : Math.min(Math.round(currentInterval * 1.5), MAX_INTERVAL_S);
-    if (result.minIntervalS) nextInterval = Math.max(nextInterval, result.minIntervalS);
+    if (minIntervalS) nextInterval = Math.max(nextInterval, minIntervalS);
 
     await db
       .update(connections)
       .set({
         status: "active",
-        etag: result.etag !== undefined ? result.etag : row.etag,
-        lastModified: result.lastModified !== undefined ? result.lastModified : row.lastModified,
-        cursor: result.cursor !== undefined ? result.cursor : row.cursor,
-        ...(result.configPatch
-          ? { config: { ...(state.config ?? {}), ...result.configPatch } }
-          : {}),
+        ...(multi
+          ? { flowCursors: nextFlowCursors }
+          : {
+              etag: singleResult?.etag !== undefined ? singleResult.etag : row.etag,
+              lastModified:
+                singleResult?.lastModified !== undefined
+                  ? singleResult.lastModified
+                  : row.lastModified,
+              cursor: singleResult?.cursor !== undefined ? singleResult.cursor : row.cursor,
+            }),
+        ...(mergedConfigPatch ? { config: { ...baseConfig, ...mergedConfigPatch } } : {}),
         pollIntervalS: nextInterval,
         nextPollAt: new Date(now.getTime() + nextInterval * 1000),
         lastPolledAt: now,

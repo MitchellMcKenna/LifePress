@@ -84,6 +84,14 @@ export const connections = pgTable(
     scopes: text("scopes").array(),
     /** Where polled items go: 'timeline' (public) | 'reader' (private inbox) */
     destination: text("destination").notNull().default("timeline"),
+    /**
+     * Enabled ingest flows (supersedes `destination` when set). Social
+     * connectors can run BOTH: ["timeline","reader"] mirrors your posts to the
+     * public timeline AND reads your home feed privately. RSS is single-flow.
+     */
+    flows: jsonb("flows").$type<string[]>(),
+    /** Per-flow cursor state ({timeline, reader}), used when >1 flow is enabled */
+    flowCursors: jsonb("flow_cursors").$type<Record<string, unknown>>(),
     /** active | paused | error | reauth_required */
     status: text("status").notNull().default("active"),
     pollIntervalS: integer("poll_interval_s").notNull().default(900),

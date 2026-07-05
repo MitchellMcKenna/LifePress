@@ -29,6 +29,7 @@ interface ConnectionRow {
   displayName: string | null;
   config: Record<string, unknown>;
   destination: string;
+  flows: string[] | null;
   hasCredential: boolean;
   canPublish: boolean;
   status: string;
@@ -152,11 +153,17 @@ export function Connections() {
                   >
                     {row.status}
                   </span>
-                  {row.destination === "reader" && (
+                  {(row.flows ?? [row.destination]).includes("reader") && (
                     <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
                       reader
                     </span>
                   )}
+                  {(row.flows ?? [row.destination]).includes("timeline") &&
+                    (row.service === "mastodon" || row.service === "bluesky") && (
+                      <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-xs text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300">
+                        timeline
+                      </span>
+                    )}
                   {row.canPublish && (
                     <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">
                       crosspost
@@ -232,16 +239,21 @@ export function Connections() {
 
 /** Services that can feed the private Reader instead of the public timeline */
 const READER_CAPABLE = new Set(["rss", "mastodon", "bluesky"]);
+const SOCIAL = new Set(["mastodon", "bluesky"]);
 
 function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded: () => void }) {
   const [service, setService] = useState(services[0]?.service ?? "rss");
   const [values, setValues] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState("");
+  // rss: single destination radio; social: independent flow checkboxes
   const [destination, setDestination] = useState<"timeline" | "reader">("timeline");
+  const [flowTimeline, setFlowTimeline] = useState(true);
+  const [flowReader, setFlowReader] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const selected = services.find((s) => s.service === service);
   const fields = selected?.setup.fields ?? [];
+  const social = SOCIAL.has(service);
 
   const add = useMutation({
     mutationFn: async () => {
@@ -253,12 +265,18 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
         if (f.secret) accessToken = v;
         else config[f.key] = v;
       }
+      const flows = social
+        ? [...(flowTimeline ? ["timeline"] : []), ...(flowReader ? ["reader"] : [])]
+        : undefined;
+      if (social && flows && flows.length === 0) throw new Error("pick at least one option");
       const res = await api.connections.$post({
         json: {
           service,
           ...(displayName ? { displayName } : {}),
           ...(accessToken ? { accessToken } : {}),
-          destination: READER_CAPABLE.has(service) ? destination : "timeline",
+          ...(social
+            ? { flows: flows as ("timeline" | "reader")[] }
+            : { destination: READER_CAPABLE.has(service) ? destination : "timeline" }),
           config,
         },
       });
@@ -329,36 +347,55 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
           />
-          {READER_CAPABLE.has(service) && (
+          {social && (
             <div className="space-y-1">
-              <div className="flex flex-wrap gap-4 text-sm text-zinc-600 dark:text-zinc-400">
-                <label className="flex items-center gap-1.5">
+              <p className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                What should this {service} connection do? (pick one or both)
+              </p>
+              <div className="flex flex-col gap-1.5 text-sm text-zinc-600 dark:text-zinc-400">
+                <label className="flex items-center gap-2">
                   <input
-                    type="radio"
-                    name="destination"
-                    checked={destination === "timeline"}
-                    onChange={() => setDestination("timeline")}
+                    type="checkbox"
+                    checked={flowTimeline}
+                    onChange={(e) => setFlowTimeline(e.target.checked)}
                   />
-                  {service === "rss"
-                    ? "Add to my public timeline"
-                    : "Add my posts to my public timeline"}
+                  Add my {service} posts to my public timeline
                 </label>
-                <label className="flex items-center gap-1.5">
+                <label className="flex items-center gap-2">
                   <input
-                    type="radio"
-                    name="destination"
-                    checked={destination === "reader"}
-                    onChange={() => setDestination("reader")}
+                    type="checkbox"
+                    checked={flowReader}
+                    onChange={(e) => setFlowReader(e.target.checked)}
                   />
-                  {service === "rss" ? "Read privately (Reader)" : "Read my home feed (Reader)"}
+                  Read my home feed privately (Reader)
                 </label>
               </div>
-              {service !== "rss" && (
-                <p className="text-xs text-zinc-500">
-                  Both pull {service} → LifePress. Posting LifePress → {service} (crossposting) is
-                  separate: set it per-post in the composer.
-                </p>
-              )}
+              <p className="text-xs text-zinc-500">
+                Both pull {service} → LifePress. Posting LifePress → {service} (crossposting) is
+                separate: set it per-post in the composer.
+              </p>
+            </div>
+          )}
+          {service === "rss" && (
+            <div className="flex flex-wrap gap-4 text-sm text-zinc-600 dark:text-zinc-400">
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="destination"
+                  checked={destination === "timeline"}
+                  onChange={() => setDestination("timeline")}
+                />
+                Add to my public timeline
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="destination"
+                  checked={destination === "reader"}
+                  onChange={() => setDestination("reader")}
+                />
+                Read privately (Reader)
+              </label>
             </div>
           )}
           {error && <p className="text-sm text-red-500">{error}</p>}
@@ -392,12 +429,16 @@ function EditConnection({
     }
     return init;
   });
+  const social = row.service === "mastodon" || row.service === "bluesky";
+  const readerCapable = READER_CAPABLE.has(row.service);
+  const currentFlows = row.flows ?? [row.destination];
   const [displayName, setDisplayName] = useState(row.displayName ?? "");
   const [destination, setDestination] = useState<"timeline" | "reader">(
     row.destination === "reader" ? "reader" : "timeline",
   );
+  const [flowTimeline, setFlowTimeline] = useState(currentFlows.includes("timeline"));
+  const [flowReader, setFlowReader] = useState(currentFlows.includes("reader"));
   const [error, setError] = useState<string | null>(null);
-  const readerCapable = READER_CAPABLE.has(row.service);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -410,13 +451,21 @@ function EditConnection({
           if (v !== "") accessToken = v; // only set token if the user typed one
         } else config[f.key] = v;
       }
+      const flows = social
+        ? [...(flowTimeline ? ["timeline"] : []), ...(flowReader ? ["reader"] : [])]
+        : undefined;
+      if (social && flows && flows.length === 0) throw new Error("pick at least one option");
       const res = await api.connections[":id"].$patch({
         param: { id: row.id },
         json: {
           displayName: displayName || row.service,
           config,
           ...(accessToken ? { accessToken } : {}),
-          ...(readerCapable ? { destination } : {}),
+          ...(social
+            ? { flows: flows as ("timeline" | "reader")[] }
+            : readerCapable
+              ? { destination }
+              : {}),
         },
       });
       if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? "failed");
@@ -424,8 +473,6 @@ function EditConnection({
     onSuccess: onDone,
     onError: (err) => setError(err.message),
   });
-
-  const social = row.service === "mastodon" || row.service === "bluesky";
 
   return (
     <form
@@ -458,40 +505,58 @@ function EditConnection({
           onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
         />
       ))}
-      {readerCapable && (
+      {social && (
         <div className="space-y-1">
-          <div className="flex flex-wrap gap-4 text-sm text-zinc-600 dark:text-zinc-400">
-            <label className="flex items-center gap-1.5">
+          <div className="flex flex-col gap-1.5 text-sm text-zinc-600 dark:text-zinc-400">
+            <label className="flex items-center gap-2">
               <input
-                type="radio"
-                name={`dest-${row.id}`}
-                checked={destination === "timeline"}
-                onChange={() => setDestination("timeline")}
+                type="checkbox"
+                checked={flowTimeline}
+                onChange={(e) => setFlowTimeline(e.target.checked)}
               />
-              {social ? "Add my posts to my public timeline" : "Add to my public timeline"}
+              Add my {row.service} posts to my public timeline
             </label>
-            <label className="flex items-center gap-1.5">
+            <label className="flex items-center gap-2">
               <input
-                type="radio"
-                name={`dest-${row.id}`}
-                checked={destination === "reader"}
-                onChange={() => setDestination("reader")}
+                type="checkbox"
+                checked={flowReader}
+                onChange={(e) => setFlowReader(e.target.checked)}
               />
-              {social ? "Read my home feed (Reader)" : "Read privately (Reader)"}
+              Read my home feed privately (Reader)
             </label>
           </div>
-          {social && (
-            <p className="text-xs text-zinc-500">
-              Both pull {row.service} → LifePress. Posting the other way (crossposting) is set
-              per-post in the composer and works whenever this connection has a token.
-            </p>
-          )}
-          {social && destination === "reader" && !row.hasCredential && (
+          <p className="text-xs text-zinc-500">
+            Pick one or both. Crossposting (LifePress → {row.service}) is separate: set it per-post
+            in the composer.
+          </p>
+          {flowReader && !row.hasCredential && (
             <p className="text-xs text-amber-600 dark:text-amber-400">
               Add the {row.service === "mastodon" ? "access token (read scope)" : "app password"}{" "}
               above to read your home feed.
             </p>
           )}
+        </div>
+      )}
+      {readerCapable && !social && (
+        <div className="flex flex-wrap gap-4 text-sm text-zinc-600 dark:text-zinc-400">
+          <label className="flex items-center gap-1.5">
+            <input
+              type="radio"
+              name={`dest-${row.id}`}
+              checked={destination === "timeline"}
+              onChange={() => setDestination("timeline")}
+            />
+            Add to my public timeline
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input
+              type="radio"
+              name={`dest-${row.id}`}
+              checked={destination === "reader"}
+              onChange={() => setDestination("reader")}
+            />
+            Read privately (Reader)
+          </label>
         </div>
       )}
       {error && <p className="text-sm text-red-500">{error}</p>}

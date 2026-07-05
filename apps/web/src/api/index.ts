@@ -122,6 +122,40 @@ async function discoverSource(config: Config, query: string): Promise<Discovered
   return null;
 }
 
+const SOCIAL_SERVICES = new Set(["mastodon", "bluesky"]);
+const READER_SERVICES = new Set(["rss", "mastodon", "bluesky"]);
+
+/**
+ * Resolve the enabled ingest flows for a connection write. Social connectors
+ * accept a flows[] (checkboxes: timeline + reader); rss/others use a single
+ * destination. The poll job derives the per-flow feed, so `feed` is never
+ * stored in config. Returns canonical flows or a user-facing error.
+ */
+function resolveFlows(input: {
+  service: string;
+  flows?: ("timeline" | "reader")[] | undefined;
+  destination?: "timeline" | "reader" | undefined;
+  hasTokenAfter: boolean;
+}): { flows: string[] } | { error: string } {
+  const { service } = input;
+  const social = SOCIAL_SERVICES.has(service);
+  const flows =
+    social && input.flows ? Array.from(new Set(input.flows)) : [input.destination ?? "timeline"];
+  if (flows.length === 0) return { error: "pick at least one: timeline or reader" };
+  if (flows.includes("reader") && !READER_SERVICES.has(service)) {
+    return { error: "reader mode supports: rss, mastodon, bluesky" };
+  }
+  if (social && flows.includes("reader") && !input.hasTokenAfter) {
+    return {
+      error:
+        service === "mastodon"
+          ? "reading your Mastodon home timeline needs an access token (read scope)"
+          : "reading your Bluesky feed needs an app password",
+    };
+  }
+  return { flows };
+}
+
 interface ApiEnv {
   Variables: {
     userId: string;
@@ -225,6 +259,7 @@ export function createApi(
           displayName: connections.displayName,
           config: connections.config,
           destination: connections.destination,
+          flows: connections.flows,
           hasCredential: sql<boolean>`${connections.accessTokenEnc} IS NOT NULL`,
           status: connections.status,
           pollIntervalS: connections.pollIntervalS,
@@ -257,8 +292,10 @@ export function createApi(
           config: z.record(z.string(), z.unknown()).default({}),
           /** Personal access token / app password (enables crossposting) */
           accessToken: z.string().max(500).optional(),
-          /** 'timeline' (public, default) | 'reader' (private inbox) */
+          /** 'timeline' (public, default) | 'reader' (private inbox) — rss/single-mode */
           destination: z.enum(["timeline", "reader"]).default("timeline"),
+          /** Social connectors: enabled flows (checkboxes). Supersedes destination. */
+          flows: z.array(z.enum(["timeline", "reader"])).optional(),
         }),
       ),
       async (c) => {
@@ -268,34 +305,14 @@ export function createApi(
         if (connector.auth === "oauth2") {
           return c.json({ error: "oauth services connect via /auth/connect/:service" }, 400);
         }
-        if (
-          body.destination === "reader" &&
-          !["rss", "mastodon", "bluesky"].includes(body.service)
-        ) {
-          return c.json({ error: "reader subscriptions support: rss, mastodon, bluesky" }, 400);
-        }
-        if (
-          body.destination === "reader" &&
-          (body.service === "mastodon" || body.service === "bluesky") &&
-          !body.accessToken
-        ) {
-          return c.json(
-            {
-              error:
-                body.service === "mastodon"
-                  ? "reading your Mastodon home timeline needs an access token (read scope)"
-                  : "reading your Bluesky feed needs an app password",
-            },
-            400,
-          );
-        }
-        // Reader mode on social connectors = the authenticated home timeline
-        if (
-          body.destination === "reader" &&
-          (body.service === "mastodon" || body.service === "bluesky")
-        ) {
-          body.config = { ...body.config, feed: "home" };
-        }
+        const resolved = resolveFlows({
+          service: body.service,
+          flows: body.flows,
+          destination: body.destination,
+          hasTokenAfter: !!body.accessToken,
+        });
+        if ("error" in resolved) return c.json({ error: resolved.error }, 400);
+
         const [me] = await db
           .select({ settings: users.settings })
           .from(users)
@@ -314,7 +331,9 @@ export function createApi(
             403,
           );
         }
-        const parsed = connector.configSchema.safeParse(body.config);
+        // Poll job derives per-flow feed; never persist `feed` in config
+        const { feed: _drop, ...cfg } = body.config as Record<string, unknown>;
+        const parsed = connector.configSchema.safeParse(cfg);
         if (!parsed.success) {
           return c.json({ error: "invalid config", issues: parsed.error.issues }, 400);
         }
@@ -328,7 +347,8 @@ export function createApi(
             accessTokenEnc: body.accessToken
               ? encryptSecret(body.accessToken, config.LIFEPRESS_SECRET)
               : null,
-            destination: body.destination,
+            flows: resolved.flows,
+            destination: resolved.flows.length === 1 ? resolved.flows[0] : "timeline",
             status: "active",
             nextPollAt: new Date(),
           })
@@ -348,8 +368,10 @@ export function createApi(
           config: z.record(z.string(), z.unknown()).optional(),
           /** New/updated token; empty string clears it */
           accessToken: z.string().max(500).optional(),
-          /** Switch what this connection does: 'timeline' (public) | 'reader' (private) */
+          /** Switch what this connection does (rss/single): 'timeline' | 'reader' */
           destination: z.enum(["timeline", "reader"]).optional(),
+          /** Social connectors: enabled flows (checkboxes). Supersedes destination. */
+          flows: z.array(z.enum(["timeline", "reader"])).optional(),
         }),
       ),
       async (c) => {
@@ -362,7 +384,6 @@ export function createApi(
         if (!row) return c.json({ error: "not found" }, 404);
 
         const service = row.service;
-        const isSocial = service === "mastodon" || service === "bluesky";
         const patch: Record<string, unknown> = { updatedAt: new Date() };
 
         if (body.action === "pause") patch.status = "paused";
@@ -376,42 +397,35 @@ export function createApi(
         }
         if (body.displayName !== undefined) patch.displayName = body.displayName;
 
-        // Merge config edits; destination change toggles config.feed for social connectors
+        // Merge config edits (feed is derived per-flow by the poll job, never stored)
         let nextConfig = { ...(row.config as Record<string, unknown>) };
         if (body.config !== undefined) nextConfig = { ...nextConfig, ...body.config };
-        const switchingDest =
-          body.destination !== undefined && body.destination !== row.destination;
+        delete nextConfig.feed;
 
-        if (switchingDest) {
-          const dest = body.destination as "timeline" | "reader";
-          if (dest === "reader" && !["rss", "mastodon", "bluesky"].includes(service)) {
-            return c.json({ error: "reader mode supports: rss, mastodon, bluesky" }, 400);
-          }
-          // reader mode on a social connector = authenticated home timeline → needs a token
+        // Flow change: recompute enabled flows + reset cursors (endpoints change)
+        const wantFlows = body.flows !== undefined || body.destination !== undefined;
+        if (wantFlows) {
           const willHaveToken =
             body.accessToken !== undefined ? body.accessToken !== "" : row.accessTokenEnc != null;
-          if (dest === "reader" && isSocial && !willHaveToken) {
-            return c.json(
-              {
-                error:
-                  service === "mastodon"
-                    ? "reading your Mastodon home timeline needs an access token (read scope)"
-                    : "reading your Bluesky feed needs an app password",
-              },
-              400,
-            );
+          const resolved = resolveFlows({
+            service,
+            flows: body.flows,
+            destination: body.destination,
+            hasTokenAfter: willHaveToken,
+          });
+          if ("error" in resolved) return c.json({ error: resolved.error }, 400);
+          const current = Array.isArray(row.flows) ? [...row.flows].sort() : [row.destination];
+          const changed = JSON.stringify(current) !== JSON.stringify([...resolved.flows].sort());
+          patch.flows = resolved.flows;
+          patch.destination = resolved.flows.length === 1 ? resolved.flows[0] : "timeline";
+          if (changed) {
+            patch.cursor = null;
+            patch.flowCursors = null;
+            patch.nextPollAt = new Date();
           }
-          patch.destination = dest;
-          if (isSocial) {
-            if (dest === "reader") nextConfig.feed = "home";
-            else delete nextConfig.feed;
-          }
-          // the polled endpoint changes → discard the old cursor and poll soon
-          patch.cursor = null;
-          patch.nextPollAt = new Date();
         }
 
-        if (body.config !== undefined || switchingDest) {
+        if (body.config !== undefined || wantFlows) {
           const connector = listConnectors().find((x) => x.service === service);
           const parsed = connector?.configSchema.safeParse(nextConfig);
           if (parsed && !parsed.success) {

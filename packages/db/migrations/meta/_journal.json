@@ -36,6 +36,13 @@
       "when": 1783282596569,
       "tag": "0004_smooth_peter_parker",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1783288224285,
+      "tag": "0005_bitter_raider",
+      "breakpoints": true
     }
   ]
 }
