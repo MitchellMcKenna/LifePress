@@ -330,29 +330,34 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
             onChange={(e) => setDisplayName(e.target.value)}
           />
           {READER_CAPABLE.has(service) && (
-            <div className="flex gap-4 text-sm text-zinc-600 dark:text-zinc-400">
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="radio"
-                  name="destination"
-                  checked={destination === "timeline"}
-                  onChange={() => setDestination("timeline")}
-                />
-                Publish to my timeline
-              </label>
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="radio"
-                  name="destination"
-                  checked={destination === "reader"}
-                  onChange={() => setDestination("reader")}
-                />
-                Read privately (Reader)
-              </label>
-              {service !== "rss" && destination === "reader" && (
-                <span className="text-xs text-zinc-500">
-                  = your home timeline (needs the token/app password)
-                </span>
+            <div className="space-y-1">
+              <div className="flex flex-wrap gap-4 text-sm text-zinc-600 dark:text-zinc-400">
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="radio"
+                    name="destination"
+                    checked={destination === "timeline"}
+                    onChange={() => setDestination("timeline")}
+                  />
+                  {service === "rss"
+                    ? "Add to my public timeline"
+                    : "Add my posts to my public timeline"}
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="radio"
+                    name="destination"
+                    checked={destination === "reader"}
+                    onChange={() => setDestination("reader")}
+                  />
+                  {service === "rss" ? "Read privately (Reader)" : "Read my home feed (Reader)"}
+                </label>
+              </div>
+              {service !== "rss" && (
+                <p className="text-xs text-zinc-500">
+                  Both pull {service} → LifePress. Posting LifePress → {service} (crossposting) is
+                  separate: set it per-post in the composer.
+                </p>
               )}
             </div>
           )}
@@ -463,7 +468,7 @@ function EditConnection({
                 checked={destination === "timeline"}
                 onChange={() => setDestination("timeline")}
               />
-              {social ? "Publish my posts to timeline" : "Publish to my timeline"}
+              {social ? "Add my posts to my public timeline" : "Add to my public timeline"}
             </label>
             <label className="flex items-center gap-1.5">
               <input
@@ -475,6 +480,12 @@ function EditConnection({
               {social ? "Read my home feed (Reader)" : "Read privately (Reader)"}
             </label>
           </div>
+          {social && (
+            <p className="text-xs text-zinc-500">
+              Both pull {row.service} → LifePress. Posting the other way (crossposting) is set
+              per-post in the composer and works whenever this connection has a token.
+            </p>
+          )}
           {social && destination === "reader" && !row.hasCredential && (
             <p className="text-xs text-amber-600 dark:text-amber-400">
               Add the {row.service === "mastodon" ? "access token (read scope)" : "app password"}{" "}
