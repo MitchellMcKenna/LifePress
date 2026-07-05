@@ -4,7 +4,7 @@
  */
 import type { IngestItem, JobQueue } from "@lifepress/core";
 import { assertResolvesPublic, publishItem, runIngestPipeline } from "@lifepress/core";
-import { type Database, items, media } from "@lifepress/db";
+import { type Database, media } from "@lifepress/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { marked } from "marked";
 import { unfurl } from "unfurl.js";

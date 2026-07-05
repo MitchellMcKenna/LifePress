@@ -92,6 +92,6 @@ export async function getItemByPublicId(db: Database, userId: string, publicId: 
     .from(items)
     .where(and(eq(items.userId, userId), eq(items.publicId, publicId)))
     .limit(1);
-  if (!row || row.visibility !== "public" || row.deletedAt) return null;
+  if (row?.visibility !== "public" || row.deletedAt) return null;
   return row;
 }

@@ -116,7 +116,7 @@ describe("bluesky connector", () => {
   it("normalizes a post with bsky.app permalink", () => {
     const c = conn("bluesky", { handle: "mitch.bsky.social" });
     const item = blueskyConnector.normalize(
-      { id: BSKY_FEED.feed[0]!.post.uri, data: BSKY_FEED.feed[0] },
+      { id: BSKY_FEED.feed[0]?.post.uri ?? "", data: BSKY_FEED.feed[0] },
       c,
     );
     expect(item).toMatchObject({

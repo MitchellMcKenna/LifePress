@@ -192,7 +192,7 @@ export function createLifepressFederation({
         .from(items)
         .where(and(eq(items.userId, user.id), eq(items.publicId, id)))
         .limit(1);
-      if (!item || item.visibility !== "public" || item.deletedAt) return null;
+      if (item?.visibility !== "public" || item.deletedAt) return null;
       return itemToNote(ctx, identifier, item);
     },
   );

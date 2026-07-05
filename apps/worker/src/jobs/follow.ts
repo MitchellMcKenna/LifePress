@@ -30,7 +30,7 @@ export async function sendFollow(
   data: FollowJobData,
 ) {
   const row = await loadRowWithUser(db, data.followingId);
-  if (!row || row.follow.state !== "pending") return; // idempotent
+  if (row?.follow.state !== "pending") return; // idempotent
 
   const ctx = fed.createContext(new URL(config.PUBLIC_URL), null);
   const follow = new Follow({
@@ -63,7 +63,7 @@ export async function sendUnfollow(
   data: FollowJobData,
 ) {
   const row = await loadRowWithUser(db, data.followingId);
-  if (!row || row.follow.state !== "unfollowing") return;
+  if (row?.follow.state !== "unfollowing") return;
 
   const ctx = fed.createContext(new URL(config.PUBLIC_URL), null);
   const follow = new Follow({

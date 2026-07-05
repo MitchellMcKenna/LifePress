@@ -54,9 +54,10 @@ async function detectFeed(config: Config, query: string): Promise<string | null>
   const first = await probe(url);
   if (first?.feed) return url;
   // HTML page? one hop of feed autodiscovery
-  const alt = first?.body.match(
-    /<link[^>]+rel=["']alternate["'][^>]+type=["'][^"']*(?:rss|atom|json)[^"']*["'][^>]+href=["']([^"']+)["']/i,
-  )?.[1] ??
+  const alt =
+    first?.body.match(
+      /<link[^>]+rel=["']alternate["'][^>]+type=["'][^"']*(?:rss|atom|json)[^"']*["'][^>]+href=["']([^"']+)["']/i,
+    )?.[1] ??
     first?.body.match(
       /<link[^>]+href=["']([^"']+)["'][^>]+type=["'][^"']*(?:rss|atom)[^"']*["'][^>]*rel=["']alternate["']/i,
     )?.[1];

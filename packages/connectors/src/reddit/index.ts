@@ -113,7 +113,7 @@ export const redditConnector: Connector = {
 
     if (stream === "upvoted") {
       const title = thing.data.title ?? "(untitled)";
-      const url = thing.data.url && thing.data.url.startsWith("http") ? thing.data.url : permalink;
+      const url = thing.data.url?.startsWith("http") ? thing.data.url : permalink;
       return {
         externalId: entry.id,
         verb: "upvoted",
