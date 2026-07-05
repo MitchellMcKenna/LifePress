@@ -18,3 +18,12 @@ if (root) {
     </StrictMode>,
   );
 }
+
+// PWA: register the service worker (prod builds only — dev server has no /app/sw.js)
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {
+      // non-fatal: the dashboard works fine without it
+    });
+  });
+}
