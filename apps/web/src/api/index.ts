@@ -28,10 +28,14 @@ const FEED_TYPES = /(rss|atom|xml|json\+?feed|feed\+json)/i;
 
 /**
  * Is `query` (or something its HTML advertises) an RSS/Atom/JSON feed?
- * Returns the usable feed URL, following one hop of <link rel=alternate>
- * autodiscovery so pasting a site homepage works too. SSRF-guarded.
+ * Returns the usable feed URL + title, following one hop of
+ * <link rel=alternate> autodiscovery so pasting a site homepage works too.
+ * SSRF-guarded. Feeds are first-class follow targets, same as AP actors.
  */
-async function detectFeed(config: Config, query: string): Promise<string | null> {
+async function detectFeed(
+  config: Config,
+  query: string,
+): Promise<{ url: string; title: string | null } | null> {
   if (!/^https?:\/\//i.test(query.trim())) return null;
   const url = query.trim();
   const safeFetch = createSafeFetch({ allowPrivate: config.PUBLIC_URL.startsWith("http://") });
@@ -51,8 +55,10 @@ async function detectFeed(config: Config, query: string): Promise<string | null>
       return null;
     }
   };
+  const feedTitle = (body: string): string | null =>
+    body.match(/<title[^>]*>\s*(?:<!\[CDATA\[)?([^<\]]+)/i)?.[1]?.trim() ?? null;
   const first = await probe(url);
-  if (first?.feed) return url;
+  if (first?.feed) return { url, title: feedTitle(first.body) };
   // HTML page? one hop of feed autodiscovery
   const alt =
     first?.body.match(
@@ -64,7 +70,7 @@ async function detectFeed(config: Config, query: string): Promise<string | null>
   if (!alt) return null;
   const resolved = new URL(alt, url).href;
   const second = await probe(resolved);
-  return second?.feed ? resolved : null;
+  return second?.feed ? { url: resolved, title: feedTitle(second.body) } : null;
 }
 
 interface ApiEnv {
@@ -494,14 +500,23 @@ export function createApi(
         const query = c.req.valid("json").query;
         const actor = await resolveActor(fed, config, me.username, query);
         if (!actor) {
-          // Not a fediverse actor — maybe it's an RSS/Atom feed (or a site
-          // advertising one). Offer the reader-subscription path instead.
-          const feedUrl = await detectFeed(config, query);
-          if (feedUrl) {
-            return c.json(
-              { error: "no fediverse account there, but it has an RSS feed", feedUrl },
-              404,
-            );
+          // Not a fediverse actor — feeds are equally followable. Resolve as
+          // an RSS/Atom feed (with homepage autodiscovery) instead.
+          const feed = await detectFeed(config, query);
+          if (feed) {
+            const [existingFeed] = await db
+              .select({ id: connections.id })
+              .from(connections)
+              .where(
+                and(
+                  eq(connections.userId, c.get("userId")),
+                  eq(connections.service, "rss"),
+                  eq(connections.destination, "reader"),
+                  sql`${connections.config}->>'feed_url' = ${feed.url}`,
+                ),
+              )
+              .limit(1);
+            return c.json({ feed, alreadyFollowing: existingFeed ? "accepted" : null });
           }
           return c.json({ error: "could not resolve that handle or URL" }, 404);
         }
@@ -530,7 +545,40 @@ export function createApi(
         .from(following)
         .where(eq(following.userId, c.get("userId")))
         .orderBy(desc(following.createdAt));
-      return c.json({ following: rows });
+      // RSS reader subscriptions are follows too — one unified list
+      const feeds = await db
+        .select({
+          id: connections.id,
+          displayName: connections.displayName,
+          config: connections.config,
+          status: connections.status,
+          createdAt: connections.createdAt,
+        })
+        .from(connections)
+        .where(and(eq(connections.userId, c.get("userId")), eq(connections.destination, "reader")));
+      const merged = [
+        ...rows.map((r) => ({ ...r, kind: "ap" as const })),
+        ...feeds.map((f) => {
+          const feedUrl = String((f.config as Record<string, unknown>).feed_url ?? "");
+          let host = feedUrl;
+          try {
+            host = new URL(feedUrl).hostname;
+          } catch {}
+          return {
+            id: `rss_${f.id}`,
+            actorUri: feedUrl,
+            handle: host,
+            name: f.displayName,
+            avatarUrl: null,
+            url: feedUrl,
+            state: f.status === "error" ? "error" : "accepted",
+            acceptedAt: f.createdAt,
+            createdAt: f.createdAt,
+            kind: "rss" as const,
+          };
+        }),
+      ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      return c.json({ following: merged });
     })
 
     .post("/following", zValidator("json", z.object({ actorUri: z.url() })), async (c) => {
@@ -592,6 +640,22 @@ export function createApi(
     })
 
     .delete("/following/:id", async (c) => {
+      const id = c.req.param("id");
+      // RSS follow → delete the underlying reader connection (items cascade)
+      if (id.startsWith("rss_")) {
+        const deleted = await db
+          .delete(connections)
+          .where(
+            and(
+              eq(connections.id, id.slice(4)),
+              eq(connections.userId, c.get("userId")),
+              eq(connections.destination, "reader"),
+            ),
+          )
+          .returning({ id: connections.id });
+        if (deleted.length === 0) return c.json({ error: "not found" }, 404);
+        return c.json({ ok: true });
+      }
       const [row] = await db
         .select()
         .from(following)

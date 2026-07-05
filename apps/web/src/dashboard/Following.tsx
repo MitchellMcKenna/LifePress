@@ -33,49 +33,54 @@ export function Following() {
 
   const [query, setQuery] = useState("");
   const [preview, setPreview] = useState<ResolvedActor | null>(null);
+  const [feedPreview, setFeedPreview] = useState<{ url: string; title: string | null } | null>(
+    null,
+  );
   const [already, setAlready] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [feedOffer, setFeedOffer] = useState<string | null>(null);
 
   const resolve = useMutation({
     mutationFn: async () => {
-      setFeedOffer(null);
       const res = await api.following.resolve.$post({ json: { query } });
       if (!res.ok) {
-        const body = (await res.json()) as { error?: string; feedUrl?: string };
-        if (body.feedUrl) setFeedOffer(body.feedUrl);
-        throw new Error(body.error ?? "failed");
+        throw new Error(((await res.json()) as { error?: string }).error ?? "failed");
       }
-      return res.json();
+      return res.json() as Promise<{
+        actor?: ResolvedActor;
+        feed?: { url: string; title: string | null };
+        alreadyFollowing: string | null;
+      }>;
     },
     onSuccess: (data) => {
-      setPreview(data.actor);
+      setPreview(data.actor ?? null);
+      setFeedPreview(data.feed ?? null);
       setAlready(data.alreadyFollowing);
       setError(null);
-      setFeedOffer(null);
     },
     onError: (err) => {
       setPreview(null);
+      setFeedPreview(null);
       setError(err.message);
     },
   });
 
-  const subscribeFeed = useMutation({
-    mutationFn: async (feedUrl: string) => {
+  const followFeed = useMutation({
+    mutationFn: async (feed: { url: string; title: string | null }) => {
       const res = await api.connections.$post({
         json: {
           service: "rss",
           destination: "reader",
-          displayName: new URL(feedUrl).hostname.replace(/^(www|feeds?)\./, ""),
-          config: { feed_url: feedUrl },
+          displayName: feed.title ?? new URL(feed.url).hostname.replace(/^(www|feeds?)\./, ""),
+          config: { feed_url: feed.url },
         },
       });
       if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? "failed");
     },
     onSuccess: () => {
-      setFeedOffer(null);
+      setFeedPreview(null);
       setError(null);
       setQuery("");
+      invalidate();
       queryClient.invalidateQueries({ queryKey: ["connections"] });
       queryClient.invalidateQueries({ queryKey: ["reader"] });
     },
@@ -138,19 +143,37 @@ export function Following() {
         </form>
         {error && <p className="text-sm text-red-500">{error}</p>}
 
-        {feedOffer && (
-          <div className="flex items-center justify-between gap-3 rounded-md bg-amber-50 p-3 text-sm dark:bg-amber-900/20">
-            <p className="min-w-0 truncate text-zinc-700 dark:text-zinc-300">
-              Read <span className="font-mono text-xs">{feedOffer}</span> privately in your Reader?
-            </p>
-            <button
-              type="button"
-              disabled={subscribeFeed.isPending}
-              onClick={() => subscribeFeed.mutate(feedOffer)}
-              className="shrink-0 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
-            >
-              {subscribeFeed.isPending ? "Adding…" : "Subscribe"}
-            </button>
+        {feedPreview && (
+          <div className="flex items-start gap-3 rounded-md bg-zinc-50 p-3 dark:bg-zinc-950/50">
+            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-orange-100 text-lg dark:bg-orange-900/40">
+              📡
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">
+                {feedPreview.title ?? new URL(feedPreview.url).hostname}
+              </p>
+              <p className="truncate text-xs text-zinc-500">
+                RSS feed ·{" "}
+                <a className="underline" href={feedPreview.url} target="_blank" rel="noreferrer">
+                  {feedPreview.url}
+                </a>
+              </p>
+              <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+                New posts will appear in your private Reader.
+              </p>
+            </div>
+            {already ? (
+              <span className="text-xs text-zinc-500">already following</span>
+            ) : (
+              <button
+                type="button"
+                disabled={followFeed.isPending}
+                onClick={() => followFeed.mutate(feedPreview)}
+                className="shrink-0 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {followFeed.isPending ? "Following…" : "Follow"}
+              </button>
+            )}
           </div>
         )}
 
@@ -202,6 +225,10 @@ export function Following() {
             <div className="flex min-w-0 items-center gap-3">
               {row.avatarUrl ? (
                 <img src={row.avatarUrl} alt="" className="h-8 w-8 rounded-full" />
+              ) : row.kind === "rss" ? (
+                <div className="grid h-8 w-8 place-items-center rounded-full bg-orange-100 text-sm dark:bg-orange-900/40">
+                  📡
+                </div>
               ) : (
                 <div className="h-8 w-8 rounded-full bg-zinc-200 dark:bg-zinc-700" />
               )}
@@ -209,12 +236,20 @@ export function Following() {
                 <p className="truncate text-sm font-medium">{row.name ?? row.handle}</p>
                 <p className="truncate text-xs text-zinc-500">{row.handle ?? row.actorUri}</p>
               </div>
-              <span className={`rounded-full px-2 py-0.5 text-xs ${STATE_STYLES[row.state] ?? ""}`}>
-                {row.state}
-              </span>
+              {row.kind === "rss" ? (
+                <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
+                  rss
+                </span>
+              ) : (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs ${STATE_STYLES[row.state] ?? ""}`}
+                >
+                  {row.state}
+                </span>
+              )}
             </div>
             <div className="flex shrink-0 gap-2 text-xs">
-              {(row.state === "pending" || row.state === "rejected") && (
+              {row.kind === "ap" && (row.state === "pending" || row.state === "rejected") && (
                 <button
                   type="button"
                   className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"

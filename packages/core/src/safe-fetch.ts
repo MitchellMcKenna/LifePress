@@ -98,8 +98,8 @@ export function createSafeFetch(opts: { allowPrivate?: boolean } = {}): typeof f
       assertSafeUrl(url);
       let res: Response;
       try {
-        // biome-ignore lint/suspicious/noExplicitAny: undici/lib.dom type gap
         res = (await undiciFetch(url.href, {
+          // biome-ignore lint/suspicious/noExplicitAny: undici/lib.dom type gap
           ...(init as any),
           dispatcher: agent,
           redirect: "manual",
