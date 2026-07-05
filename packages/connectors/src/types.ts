@@ -99,6 +99,16 @@ export interface NormalizedItem {
   url?: string | null;
   imageUrl?: string | null;
   tags?: string[];
+  // Reader-destination extras (home-feed items have per-item authors):
+  author?: {
+    name?: string | null;
+    handle?: string | null;
+    url?: string | null;
+    avatarUrl?: string | null;
+  } | null;
+  boostedBy?: { name?: string | null; handle?: string | null; url?: string | null } | null;
+  /** Service-specific ref enabling like/boost/reply from the Reader */
+  interact?: Record<string, unknown> | null;
 }
 
 /** A native post prepared for syndication to an external network. */

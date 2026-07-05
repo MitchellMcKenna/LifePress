@@ -162,15 +162,24 @@ export async function handleCreate(
 ): Promise<void> {
   if (create.actorId == null) return;
   const followers = await acceptedFollowersOf(db, create.actorId.href);
-  if (followers.length === 0) return; // not someone we follow (mentions/spam) — drop
+  if (followers.length === 0) {
+    console.log(`[reader] Create from unfollowed actor dropped: ${create.actorId.href}`);
+    return;
+  }
 
   const object = await create.getObject(ctx);
-  if (!object || object.id == null) return;
+  if (!object || object.id == null) {
+    console.log(`[reader] Create object unresolvable: ${create.objectId?.href}`);
+    return;
+  }
   // v1 reader is flat: skip replies
   if (object.replyTargetId != null) return;
 
   const extracted = await extractObject(object);
-  if (!extracted) return;
+  if (!extracted) {
+    console.log(`[reader] Create object type not readable: ${object.constructor.name}`);
+    return;
+  }
 
   for (const f of followers) {
     await db

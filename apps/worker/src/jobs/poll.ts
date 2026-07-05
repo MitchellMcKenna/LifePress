@@ -86,6 +86,7 @@ export async function pollConnection(
           const delivered = await deliverToInbox(db, processed, {
             userId: row.userId,
             connectionId: row.id,
+            service: row.service,
             authorName: row.displayName,
           });
           if (delivered.status === "created") createdCount++;

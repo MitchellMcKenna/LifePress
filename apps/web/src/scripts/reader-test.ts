@@ -53,8 +53,11 @@ const fed = createFederation<null>({
   allowPrivateAddress: true,
 });
 
-const NOTE_1 = new URL(`${AUTHOR_BASE}/notes/1`);
-const NOTE_2 = new URL(`${AUTHOR_BASE}/notes/2`);
+// Per-run nonce: fedify's KV dedupes previously-seen activity/object ids,
+// so fixed ids silently no-op on reruns.
+const RUN = Date.now().toString(36);
+const NOTE_1 = new URL(`${AUTHOR_BASE}/notes/${RUN}-1`);
+const NOTE_2 = new URL(`${AUTHOR_BASE}/notes/${RUN}-2`);
 
 fed
   .setActorDispatcher("/users/{identifier}", async (ctx, identifier) => {
@@ -73,7 +76,7 @@ fed
 
 // Serve the boosted note so Announce dereference works
 fed.setObjectDispatcher(Note, "/notes/{id}", async (ctx, { id }) => {
-  if (id !== "2") return null;
+  if (id !== `${RUN}-2`) return null;
   return new Note({
     id: NOTE_2,
     attribution: ctx.getActorUri("author"),
@@ -115,7 +118,7 @@ async function sendCreate() {
     { identifier: "author" },
     recipient,
     new Create({
-      id: new URL(`#creates/1`, ctx.getActorUri("author")),
+      id: new URL(`#creates/${RUN}`, ctx.getActorUri("author")),
       actor: ctx.getActorUri("author"),
       object: new Note({
         id: NOTE_1,
@@ -135,7 +138,7 @@ async function sendUpdate() {
     { identifier: "author" },
     recipient,
     new Update({
-      id: new URL(`#updates/1`, ctx.getActorUri("author")),
+      id: new URL(`#updates/${RUN}`, ctx.getActorUri("author")),
       actor: ctx.getActorUri("author"),
       object: new Note({
         id: NOTE_1,
@@ -155,7 +158,7 @@ async function sendAnnounce() {
     { identifier: "author" },
     recipient,
     new Announce({
-      id: new URL(`#announces/1`, ctx.getActorUri("author")),
+      id: new URL(`#announces/${RUN}`, ctx.getActorUri("author")),
       actor: ctx.getActorUri("author"),
       object: NOTE_2,
     }),
@@ -170,7 +173,7 @@ async function sendDelete() {
     { identifier: "author" },
     recipient,
     new Delete({
-      id: new URL(`#deletes/1`, ctx.getActorUri("author")),
+      id: new URL(`#deletes/${RUN}`, ctx.getActorUri("author")),
       actor: ctx.getActorUri("author"),
       object: NOTE_1,
     }),
@@ -277,7 +280,9 @@ const server = serve(
       const [r] = await db
         .select()
         .from(inboxItems)
-        .where(and(eq(inboxItems.userId, ownerId), like(inboxItems.externalId, "%#announces/1")))
+        .where(
+          and(eq(inboxItems.userId, ownerId), like(inboxItems.externalId, `%#announces/${RUN}`)),
+        )
         .limit(1);
       return r ?? null;
     });

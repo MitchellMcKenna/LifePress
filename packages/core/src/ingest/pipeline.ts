@@ -18,6 +18,15 @@ export interface IngestItem {
   url?: string | null;
   imageUrl?: string | null;
   tags?: string[];
+  // Reader-destination passthrough (per-item author on home feeds)
+  author?: {
+    name?: string | null;
+    handle?: string | null;
+    url?: string | null;
+    avatarUrl?: string | null;
+  } | null;
+  boostedBy?: { name?: string | null; handle?: string | null; url?: string | null } | null;
+  interact?: Record<string, unknown> | null;
 }
 
 export interface IngestContext {

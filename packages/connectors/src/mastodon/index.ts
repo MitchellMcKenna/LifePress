@@ -13,17 +13,31 @@ const configSchema = z.object({
   handle: z.string().min(1),
   /** Resolved numeric account id (cached after first poll) */
   account_id: z.string().optional(),
+  /** 'user' (default: your public statuses → timeline) | 'home' (your home timeline → reader) */
+  feed: z.enum(["user", "home"]).optional(),
 });
+
+interface MastodonAccount {
+  acct: string;
+  display_name: string;
+  url: string;
+  avatar_static?: string;
+  avatar?: string;
+}
 
 interface MastodonStatus {
   id: string;
+  /** Canonical AP object id — inbox_items dedupe key for home-feed mode */
+  uri: string;
   created_at: string;
   url: string | null;
   content: string; // HTML
   visibility: "public" | "unlisted" | "private" | "direct";
   sensitive: boolean;
   spoiler_text: string;
-  reblog: unknown | null;
+  in_reply_to_id: string | null;
+  account?: MastodonAccount;
+  reblog: MastodonStatus | null;
   media_attachments: Array<{ type: string; url: string; preview_url?: string }>;
   tags: Array<{ name: string }>;
 }
@@ -49,10 +63,10 @@ export const mastodonConnector: Connector = {
       },
     ],
     help: [
-      "Reading public posts needs no token — just instance + handle.",
-      "To CROSSPOST to Mastodon, add an access token:",
+      "Publishing your public posts to your timeline needs no token — just instance + handle.",
+      "A token unlocks CROSSPOSTING and the READER (your Mastodon home timeline in LifePress):",
       "1. On your instance: Preferences → Development → New application",
-      "2. Scopes: check write:statuses and write:media",
+      "2. Scopes: check read, write:statuses, and write:media",
       "3. Submit, open the app, copy “Your access token” into the field above.",
     ].join("\n"),
     helpUrl: "https://docs.joinmastodon.org/client/token/",
@@ -61,7 +75,28 @@ export const mastodonConnector: Connector = {
   async poll(ctx) {
     const config = configSchema.parse(ctx.connection.config);
     const base = baseUrl(config.instance);
-    const headers = { "user-agent": "LifePress/2.0 (+https://lifepress.me)" };
+    const headers: Record<string, string> = {
+      "user-agent": "LifePress/2.0 (+https://lifepress.me)",
+    };
+
+    if (config.feed === "home") {
+      // Reader mode: the user's home timeline (requires token w/ read scope)
+      const token = await ctx.getFreshToken();
+      if (!token) throw new Error("Mastodon home feed needs an access token with read scope");
+      headers.authorization = `Bearer ${token}`;
+      const sinceId = typeof ctx.connection.cursor === "string" ? ctx.connection.cursor : null;
+      const params = new URLSearchParams({ limit: "40" });
+      if (sinceId) params.set("since_id", sinceId);
+      const res = await ctx.fetch(`${base}/api/v1/timelines/home?${params}`, { headers });
+      if (!res.ok) throw new Error(`Mastodon home timeline fetch failed: HTTP ${res.status}`);
+      const statuses = (await res.json()) as MastodonStatus[];
+      return {
+        entries: statuses
+          .filter((s) => !s.in_reply_to_id) // flat reader: skip replies
+          .map((s) => ({ id: s.id, data: s })),
+        cursor: statuses[0]?.id ?? sinceId,
+      };
+    }
 
     let accountId = config.account_id;
     if (!accountId) {
@@ -95,10 +130,58 @@ export const mastodonConnector: Connector = {
   },
 
   normalize(entry: RawEntry, connection): NormalizedItem | null {
-    const status = entry.data as MastodonStatus;
+    const raw = entry.data as MastodonStatus;
+    const config = connection.config as { instance?: string; handle?: string; feed?: string };
+
+    if (config.feed === "home") {
+      // Boosts wrap the original in .reblog — render the original, credit the booster
+      const status = raw.reblog ?? raw;
+      if (status.sensitive && status.spoiler_text) return null;
+      const publishedAt = new Date(status.created_at);
+      const image = status.media_attachments.find((m) => m.type === "image");
+      const author = status.account;
+      return {
+        // AP object id: dedupes against the same post arriving via a native AP follow
+        externalId: status.uri ?? status.id,
+        verb: "posted",
+        objectType: "Note",
+        as2: {
+          "@context": "https://www.w3.org/ns/activitystreams",
+          type: "Note",
+          content: status.content,
+          url: status.url,
+          published: publishedAt.toISOString(),
+          "lifepress:service": "mastodon",
+          "lifepress:raw": { id: status.id, instance: config.instance },
+        },
+        publishedAt,
+        title: null,
+        bodyHtml: status.content,
+        url: status.url,
+        imageUrl: image?.preview_url ?? image?.url ?? null,
+        tags: status.tags.map((t) => t.name),
+        author: author
+          ? {
+              name: author.display_name || author.acct,
+              handle: `@${author.acct}`,
+              url: author.url,
+              avatarUrl: author.avatar_static ?? author.avatar ?? null,
+            }
+          : null,
+        boostedBy: raw.reblog
+          ? {
+              name: raw.account?.display_name || raw.account?.acct || null,
+              handle: raw.account ? `@${raw.account.acct}` : null,
+              url: raw.account?.url ?? null,
+            }
+          : null,
+        interact: { service: "mastodon", statusId: status.id, instance: config.instance },
+      };
+    }
+
+    const status = raw;
     if (status.sensitive && status.spoiler_text) return null; // respect CWs by default
     const publishedAt = new Date(status.created_at);
-    const config = connection.config as { instance?: string; handle?: string };
     const image = status.media_attachments.find((m) => m.type === "image");
     const tags = status.tags.map((t) => t.name);
 

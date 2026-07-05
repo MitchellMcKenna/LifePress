@@ -8,6 +8,8 @@ import type { Connector, NormalizedItem, PublishResult, RawEntry } from "../type
 
 const configSchema = z.object({
   handle: z.string().min(3),
+  /** 'user' (default: your public posts → timeline) | 'home' (your Following feed → reader) */
+  feed: z.enum(["user", "home"]).optional(),
 });
 
 const APPVIEW = "https://public.api.bsky.app";
@@ -31,7 +33,7 @@ interface BskyFeedItem {
   post: {
     uri: string; // at://did/app.bsky.feed.post/rkey
     cid: string;
-    author: { did: string; handle: string };
+    author: { did: string; handle: string; displayName?: string; avatar?: string };
     record: {
       text: string;
       createdAt: string;
@@ -43,7 +45,10 @@ interface BskyFeedItem {
       external?: { uri?: string; title?: string; thumb?: string };
     };
   };
-  reason?: unknown; // present on reposts
+  reason?: {
+    $type?: string;
+    by?: { handle?: string; displayName?: string };
+  } | null; // present on reposts
   reply?: unknown;
 }
 
@@ -68,8 +73,8 @@ export const blueskyConnector: Connector = {
       },
     ],
     help: [
-      "Reading public posts needs no credential — just your handle.",
-      "To CROSSPOST to Bluesky, add an app password:",
+      "Publishing your public posts to your timeline needs no credential — just your handle.",
+      "An app password unlocks CROSSPOSTING and the READER (your Following feed in LifePress):",
       "Settings → Privacy and security → App passwords → Add app password.",
       "Use the app password (not your main password) in the field above.",
     ].join("\n"),
@@ -77,14 +82,47 @@ export const blueskyConnector: Connector = {
   },
 
   async poll(ctx) {
-    const { handle } = configSchema.parse(ctx.connection.config);
+    const config = configSchema.parse(ctx.connection.config);
+    const { handle } = config;
+    const ua = { "user-agent": "LifePress/2.0 (+https://lifepress.me)" };
+
+    if (config.feed === "home") {
+      // Reader mode: the authenticated Following timeline (app password session)
+      const appPassword = await ctx.getFreshToken();
+      if (!appPassword) throw new Error("Bluesky home feed needs an app password");
+      const sessionRes = await ctx.fetch(`${PDS}/xrpc/com.atproto.server.createSession`, {
+        method: "POST",
+        headers: { ...ua, "content-type": "application/json" },
+        body: JSON.stringify({ identifier: handle, password: appPassword }),
+      });
+      if (!sessionRes.ok) throw new Error(`Bluesky login failed: HTTP ${sessionRes.status}`);
+      const session = (await sessionRes.json()) as { accessJwt: string };
+      const res = await ctx.fetch(`${PDS}/xrpc/app.bsky.feed.getTimeline?limit=50`, {
+        headers: { ...ua, authorization: `Bearer ${session.accessJwt}` },
+      });
+      if (!res.ok) throw new Error(`Bluesky home timeline fetch failed: HTTP ${res.status}`);
+      const body = (await res.json()) as { feed: BskyFeedItem[] };
+      const lastSeen = typeof ctx.connection.cursor === "string" ? ctx.connection.cursor : null;
+      const fresh = body.feed.filter(
+        (item) => !item.reply && (!lastSeen || item.post.record.createdAt > lastSeen),
+      );
+      const newest = body.feed
+        .map((i) => i.post.record.createdAt)
+        .sort()
+        .pop();
+      return {
+        entries: fresh.map((item) => ({ id: item.post.uri, data: item })),
+        cursor: newest ?? lastSeen,
+      };
+    }
+
     const params = new URLSearchParams({
       actor: handle,
       limit: "50",
       filter: "posts_no_replies",
     });
     const res = await ctx.fetch(`${APPVIEW}/xrpc/app.bsky.feed.getAuthorFeed?${params}`, {
-      headers: { "user-agent": "LifePress/2.0 (+https://lifepress.me)" },
+      headers: ua,
     });
     if (!res.ok) throw new Error(`Bluesky author feed fetch failed: HTTP ${res.status}`);
     const body = (await res.json()) as { feed: BskyFeedItem[] };
@@ -108,13 +146,59 @@ export const blueskyConnector: Connector = {
     };
   },
 
-  normalize(entry: RawEntry): NormalizedItem | null {
+  normalize(entry: RawEntry, connection): NormalizedItem | null {
     const item = entry.data as BskyFeedItem;
     const { post } = item;
     const publishedAt = new Date(post.record.createdAt);
     const url = postUrl(post);
     const image = post.embed?.images?.[0];
     const text = post.record.text;
+    const config = connection.config as { feed?: string };
+
+    if (config.feed === "home") {
+      const record = post.record as { reply?: { root?: { uri: string; cid: string } } };
+      return {
+        externalId: post.uri,
+        verb: "posted",
+        objectType: "Note",
+        as2: {
+          "@context": "https://www.w3.org/ns/activitystreams",
+          type: "Note",
+          content: text,
+          url,
+          published: publishedAt.toISOString(),
+          "lifepress:service": "bluesky",
+          "lifepress:raw": { uri: post.uri, cid: post.cid },
+        },
+        publishedAt,
+        title: null,
+        bodyHtml: text ? `<p>${text.replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>` : null,
+        url,
+        imageUrl: image?.thumb ?? image?.fullsize ?? null,
+        tags: [],
+        author: {
+          name: post.author.displayName || post.author.handle,
+          handle: `@${post.author.handle}`,
+          url: `https://bsky.app/profile/${post.author.handle}`,
+          avatarUrl: post.author.avatar ?? null,
+        },
+        boostedBy: item.reason?.by
+          ? {
+              name: item.reason.by.displayName || item.reason.by.handle || null,
+              handle: item.reason.by.handle ? `@${item.reason.by.handle}` : null,
+              url: item.reason.by.handle
+                ? `https://bsky.app/profile/${item.reason.by.handle}`
+                : null,
+            }
+          : null,
+        interact: {
+          service: "bluesky",
+          uri: post.uri,
+          cid: post.cid,
+          root: record.reply?.root ?? { uri: post.uri, cid: post.cid },
+        },
+      };
+    }
 
     return {
       externalId: post.uri,

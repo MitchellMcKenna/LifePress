@@ -225,7 +225,7 @@ export function Connections() {
 }
 
 /** Services that can feed the private Reader instead of the public timeline */
-const READER_CAPABLE = new Set(["rss"]);
+const READER_CAPABLE = new Set(["rss", "mastodon", "bluesky"]);
 
 function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded: () => void }) {
   const [service, setService] = useState(services[0]?.service ?? "rss");
@@ -343,6 +343,11 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
                 />
                 Read privately (Reader)
               </label>
+              {service !== "rss" && destination === "reader" && (
+                <span className="text-xs text-zinc-500">
+                  = your home timeline (needs the token/app password)
+                </span>
+              )}
             </div>
           )}
           {error && <p className="text-sm text-red-500">{error}</p>}

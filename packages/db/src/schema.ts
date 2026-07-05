@@ -334,6 +334,14 @@ export const inboxItems = pgTable(
     authorAvatarUrl: text("author_avatar_url"),
     /** { name, handle, url } of the followed actor who Announced */
     boostedBy: jsonb("boosted_by"),
+    /**
+     * Service-specific ref enabling reader interactions (like/boost/reply),
+     * e.g. { service:'mastodon', statusId, instance } or
+     * { service:'bluesky', uri, cid, root }. NULL = read-only item.
+     */
+    interact: jsonb("interact"),
+    likedAt: timestamptz("liked_at"),
+    boostedAt: timestamptz("boosted_at"),
     // Render columns — sanitized at write time
     title: text("title"),
     summaryHtml: text("summary_html"),

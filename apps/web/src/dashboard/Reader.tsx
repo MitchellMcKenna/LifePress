@@ -12,6 +12,9 @@ interface ReaderItem {
   authorUrl: string | null;
   authorAvatarUrl: string | null;
   boostedBy: { name?: string | null; handle?: string | null; url?: string | null } | null;
+  interact: Record<string, unknown> | null;
+  likedAt: string | null;
+  boostedAt: string | null;
   title: string | null;
   summaryHtml: string | null;
   bodyHtml: string | null;
@@ -72,6 +75,25 @@ export function Reader() {
   const readAll = useMutation({
     mutationFn: async () => api.reader["read-all"].$post(),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["reader"] }),
+  });
+
+  const [replyingTo, setReplyingTo] = useState<number | null>(null);
+  const [replyText, setReplyText] = useState("");
+  const interact = useMutation({
+    mutationFn: async (vars: { id: number; action: "like" | "boost" | "reply"; text?: string }) => {
+      const res = await api.reader[":id"].interact.$post({
+        param: { id: String(vars.id) },
+        json: { action: vars.action, ...(vars.text ? { text: vars.text } : {}) },
+      });
+      if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? "failed");
+    },
+    onSuccess: (_data, vars) => {
+      if (vars.action === "reply") {
+        setReplyingTo(null);
+        setReplyText("");
+      }
+      queryClient.invalidateQueries({ queryKey: ["reader"] });
+    },
   });
 
   const items: ReaderItem[] = [...((feed.data?.items ?? []) as ReaderItem[]), ...pages.flat()];
@@ -193,6 +215,75 @@ export function Reader() {
                   loading="lazy"
                   className="mt-2 max-h-80 rounded-md object-cover"
                 />
+              )}
+              {item.interact && (
+                <div className="mt-2 flex items-center gap-4 text-xs text-zinc-500">
+                  <button
+                    type="button"
+                    disabled={!!item.likedAt || interact.isPending}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      interact.mutate({ id: item.id, action: "like" });
+                    }}
+                    className={`hover:text-amber-500 disabled:cursor-default ${item.likedAt ? "text-amber-500" : ""}`}
+                    title={item.likedAt ? "Liked" : "Like"}
+                  >
+                    {item.likedAt ? "★ Liked" : "☆ Like"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!item.boostedAt || interact.isPending}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      interact.mutate({ id: item.id, action: "boost" });
+                    }}
+                    className={`hover:text-emerald-500 disabled:cursor-default ${item.boostedAt ? "text-emerald-500" : ""}`}
+                    title={item.boostedAt ? "Boosted" : "Boost"}
+                  >
+                    {item.boostedAt ? "⇄ Boosted" : "⇄ Boost"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setReplyingTo(replyingTo === item.id ? null : item.id);
+                      setReplyText("");
+                    }}
+                    className="hover:text-sky-500"
+                  >
+                    ↩ Reply
+                  </button>
+                  {interact.isError && (
+                    <span className="text-red-500">{interact.error.message}</span>
+                  )}
+                </div>
+              )}
+              {replyingTo === item.id && (
+                <form
+                  className="mt-2 flex gap-2"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (replyText.trim()) {
+                      interact.mutate({ id: item.id, action: "reply", text: replyText.trim() });
+                    }
+                  }}
+                >
+                  <input
+                    className="w-full rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                    placeholder={`Reply as your ${item.source} account…`}
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    disabled={interact.isPending || !replyText.trim()}
+                    className="shrink-0 rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                  >
+                    Send
+                  </button>
+                </form>
               )}
             </li>
           ))}

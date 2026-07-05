@@ -5,7 +5,12 @@ import type { Federation } from "@fedify/fedify";
 import { zValidator } from "@hono/zod-validator";
 import { listConnectors } from "@lifepress/connectors";
 import type { Config, JobQueue, TokenBroker } from "@lifepress/core";
-import { createSafeFetch, encryptSecret, getEntitlements } from "@lifepress/core";
+import {
+  createSafeFetch,
+  decryptSecretToString,
+  encryptSecret,
+  getEntitlements,
+} from "@lifepress/core";
 import {
   connections,
   type Database,
@@ -263,8 +268,33 @@ export function createApi(
         if (connector.auth === "oauth2") {
           return c.json({ error: "oauth services connect via /auth/connect/:service" }, 400);
         }
-        if (body.destination === "reader" && !["rss"].includes(body.service)) {
-          return c.json({ error: "reader subscriptions currently support: rss" }, 400);
+        if (
+          body.destination === "reader" &&
+          !["rss", "mastodon", "bluesky"].includes(body.service)
+        ) {
+          return c.json({ error: "reader subscriptions support: rss, mastodon, bluesky" }, 400);
+        }
+        if (
+          body.destination === "reader" &&
+          (body.service === "mastodon" || body.service === "bluesky") &&
+          !body.accessToken
+        ) {
+          return c.json(
+            {
+              error:
+                body.service === "mastodon"
+                  ? "reading your Mastodon home timeline needs an access token (read scope)"
+                  : "reading your Bluesky feed needs an app password",
+            },
+            400,
+          );
+        }
+        // Reader mode on social connectors = the authenticated home timeline
+        if (
+          body.destination === "reader" &&
+          (body.service === "mastodon" || body.service === "bluesky")
+        ) {
+          body.config = { ...body.config, feed: "home" };
         }
         const [me] = await db
           .select({ settings: users.settings })
@@ -759,6 +789,9 @@ export function createApi(
           authorUrl: inboxItems.authorUrl,
           authorAvatarUrl: inboxItems.authorAvatarUrl,
           boostedBy: inboxItems.boostedBy,
+          interact: inboxItems.interact,
+          likedAt: inboxItems.likedAt,
+          boostedAt: inboxItems.boostedAt,
           title: inboxItems.title,
           summaryHtml: inboxItems.summaryHtml,
           bodyHtml: inboxItems.bodyHtml,
@@ -814,7 +847,138 @@ export function createApi(
         .set({ readAt: new Date() })
         .where(and(eq(inboxItems.userId, c.get("userId")), isNull(inboxItems.readAt)));
       return c.json({ ok: true });
-    });
+    })
+
+    // --- Reader interactions: like/boost/reply via the item's source network ---
+    .post(
+      "/reader/:id/interact",
+      zValidator(
+        "json",
+        z.object({
+          action: z.enum(["like", "boost", "reply"]),
+          /** Reply text (required for action=reply) */
+          text: z.string().min(1).max(2000).optional(),
+        }),
+      ),
+      async (c) => {
+        const { action, text } = c.req.valid("json");
+        if (action === "reply" && !text) return c.json({ error: "reply needs text" }, 400);
+        const [item] = await db
+          .select()
+          .from(inboxItems)
+          .where(
+            and(
+              eq(inboxItems.id, Number(c.req.param("id"))),
+              eq(inboxItems.userId, c.get("userId")),
+            ),
+          )
+          .limit(1);
+        if (!item) return c.json({ error: "not found" }, 404);
+        const ref = item.interact as {
+          service?: string;
+          statusId?: string;
+          instance?: string;
+          uri?: string;
+          cid?: string;
+          root?: { uri: string; cid: string };
+        } | null;
+        if (!ref?.service || !item.connectionId) {
+          return c.json({ error: "this item's source doesn't support interactions yet" }, 400);
+        }
+        const [conn] = await db
+          .select()
+          .from(connections)
+          .where(eq(connections.id, item.connectionId))
+          .limit(1);
+        if (!conn?.accessTokenEnc) {
+          return c.json({ error: "the source connection has no credential" }, 400);
+        }
+        const token = decryptSecretToString(conn.accessTokenEnc, config.LIFEPRESS_SECRET);
+        const safeFetch = createSafeFetch({
+          allowPrivate: config.PUBLIC_URL.startsWith("http://"),
+        });
+
+        try {
+          if (ref.service === "mastodon") {
+            const instance = ref.instance ?? (conn.config as { instance?: string }).instance;
+            if (!instance || !ref.statusId) return c.json({ error: "bad interact ref" }, 400);
+            const base = instance.startsWith("http")
+              ? instance.replace(/\/$/, "")
+              : `https://${instance}`;
+            const headers = {
+              authorization: `Bearer ${token}`,
+              "content-type": "application/json",
+            };
+            const endpoint =
+              action === "like"
+                ? `${base}/api/v1/statuses/${ref.statusId}/favourite`
+                : action === "boost"
+                  ? `${base}/api/v1/statuses/${ref.statusId}/reblog`
+                  : `${base}/api/v1/statuses`;
+            const res = await safeFetch(endpoint, {
+              method: "POST",
+              headers,
+              body:
+                action === "reply"
+                  ? JSON.stringify({ status: text, in_reply_to_id: ref.statusId })
+                  : "{}",
+            });
+            if (!res.ok) {
+              return c.json({ error: `mastodon replied HTTP ${res.status}` }, 502);
+            }
+          } else if (ref.service === "bluesky") {
+            if (!ref.uri || !ref.cid) return c.json({ error: "bad interact ref" }, 400);
+            const handle = (conn.config as { handle?: string }).handle;
+            const sessionRes = await safeFetch(
+              "https://bsky.social/xrpc/com.atproto.server.createSession",
+              {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ identifier: handle, password: token }),
+              },
+            );
+            if (!sessionRes.ok) return c.json({ error: "bluesky login failed" }, 502);
+            const session = (await sessionRes.json()) as { accessJwt: string; did: string };
+            const now = new Date().toISOString();
+            const subject = { uri: ref.uri, cid: ref.cid };
+            const record =
+              action === "like"
+                ? { collection: "app.bsky.feed.like", record: { subject, createdAt: now } }
+                : action === "boost"
+                  ? { collection: "app.bsky.feed.repost", record: { subject, createdAt: now } }
+                  : {
+                      collection: "app.bsky.feed.post",
+                      record: {
+                        text,
+                        reply: { root: ref.root ?? subject, parent: subject },
+                        createdAt: now,
+                      },
+                    };
+            const res = await safeFetch("https://bsky.social/xrpc/com.atproto.repo.createRecord", {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${session.accessJwt}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ repo: session.did, ...record }),
+            });
+            if (!res.ok) return c.json({ error: `bluesky replied HTTP ${res.status}` }, 502);
+          } else {
+            return c.json({ error: `unsupported service "${ref.service}"` }, 400);
+          }
+        } catch (err) {
+          return c.json({ error: err instanceof Error ? err.message : "interaction failed" }, 502);
+        }
+
+        if (action === "like" || action === "boost") {
+          await db
+            .update(inboxItems)
+            .set(action === "like" ? { likedAt: new Date() } : { boostedAt: new Date() })
+            .where(eq(inboxItems.id, item.id));
+        }
+        return c.json({ ok: true });
+      },
+    );
 
   return api;
 }
