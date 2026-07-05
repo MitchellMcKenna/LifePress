@@ -5,7 +5,7 @@ import type { Federation } from "@fedify/fedify";
 import { zValidator } from "@hono/zod-validator";
 import { listConnectors } from "@lifepress/connectors";
 import type { Config, JobQueue, TokenBroker } from "@lifepress/core";
-import { encryptSecret, getEntitlements } from "@lifepress/core";
+import { createSafeFetch, encryptSecret, getEntitlements } from "@lifepress/core";
 import {
   connections,
   type Database,
@@ -23,6 +23,48 @@ import type { Auth } from "../auth.ts";
 import { type MediaStorage, processImage } from "../media.ts";
 import { createPost } from "../posts.ts";
 import { listThemes, THEMES } from "../themes/index.ts";
+
+const FEED_TYPES = /(rss|atom|xml|json\+?feed|feed\+json)/i;
+
+/**
+ * Is `query` (or something its HTML advertises) an RSS/Atom/JSON feed?
+ * Returns the usable feed URL, following one hop of <link rel=alternate>
+ * autodiscovery so pasting a site homepage works too. SSRF-guarded.
+ */
+async function detectFeed(config: Config, query: string): Promise<string | null> {
+  if (!/^https?:\/\//i.test(query.trim())) return null;
+  const url = query.trim();
+  const safeFetch = createSafeFetch({ allowPrivate: config.PUBLIC_URL.startsWith("http://") });
+  const probe = async (target: string): Promise<{ feed: boolean; body: string } | null> => {
+    try {
+      const res = await safeFetch(target, {
+        headers: { accept: "application/rss+xml, application/atom+xml, text/xml, text/html, */*" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return null;
+      const type = res.headers.get("content-type") ?? "";
+      const body = (await res.text()).slice(0, 8192);
+      const looksXmlFeed = /<(rss|feed|rdf:RDF)[\s>]/i.test(body);
+      const looksJsonFeed = body.includes("https://jsonfeed.org/version/");
+      return { feed: FEED_TYPES.test(type) || looksXmlFeed || looksJsonFeed, body };
+    } catch {
+      return null;
+    }
+  };
+  const first = await probe(url);
+  if (first?.feed) return url;
+  // HTML page? one hop of feed autodiscovery
+  const alt = first?.body.match(
+    /<link[^>]+rel=["']alternate["'][^>]+type=["'][^"']*(?:rss|atom|json)[^"']*["'][^>]+href=["']([^"']+)["']/i,
+  )?.[1] ??
+    first?.body.match(
+      /<link[^>]+href=["']([^"']+)["'][^>]+type=["'][^"']*(?:rss|atom)[^"']*["'][^>]*rel=["']alternate["']/i,
+    )?.[1];
+  if (!alt) return null;
+  const resolved = new URL(alt, url).href;
+  const second = await probe(resolved);
+  return second?.feed ? resolved : null;
+}
 
 interface ApiEnv {
   Variables: {
@@ -448,8 +490,20 @@ export function createApi(
           .where(eq(users.id, c.get("userId")))
           .limit(1);
         if (!me) return c.json({ error: "no user" }, 400);
-        const actor = await resolveActor(fed, config, me.username, c.req.valid("json").query);
-        if (!actor) return c.json({ error: "could not resolve that handle or URL" }, 404);
+        const query = c.req.valid("json").query;
+        const actor = await resolveActor(fed, config, me.username, query);
+        if (!actor) {
+          // Not a fediverse actor — maybe it's an RSS/Atom feed (or a site
+          // advertising one). Offer the reader-subscription path instead.
+          const feedUrl = await detectFeed(config, query);
+          if (feedUrl) {
+            return c.json(
+              { error: "no fediverse account there, but it has an RSS feed", feedUrl },
+              404,
+            );
+          }
+          return c.json({ error: "could not resolve that handle or URL" }, 404);
+        }
         const [existing] = await db
           .select({ id: following.id, state: following.state })
           .from(following)

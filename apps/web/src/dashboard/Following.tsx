@@ -35,22 +35,51 @@ export function Following() {
   const [preview, setPreview] = useState<ResolvedActor | null>(null);
   const [already, setAlready] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [feedOffer, setFeedOffer] = useState<string | null>(null);
 
   const resolve = useMutation({
     mutationFn: async () => {
+      setFeedOffer(null);
       const res = await api.following.resolve.$post({ json: { query } });
-      if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? "failed");
+      if (!res.ok) {
+        const body = (await res.json()) as { error?: string; feedUrl?: string };
+        if (body.feedUrl) setFeedOffer(body.feedUrl);
+        throw new Error(body.error ?? "failed");
+      }
       return res.json();
     },
     onSuccess: (data) => {
       setPreview(data.actor);
       setAlready(data.alreadyFollowing);
       setError(null);
+      setFeedOffer(null);
     },
     onError: (err) => {
       setPreview(null);
       setError(err.message);
     },
+  });
+
+  const subscribeFeed = useMutation({
+    mutationFn: async (feedUrl: string) => {
+      const res = await api.connections.$post({
+        json: {
+          service: "rss",
+          destination: "reader",
+          displayName: new URL(feedUrl).hostname.replace(/^(www|feeds?)\./, ""),
+          config: { feed_url: feedUrl },
+        },
+      });
+      if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? "failed");
+    },
+    onSuccess: () => {
+      setFeedOffer(null);
+      setError(null);
+      setQuery("");
+      queryClient.invalidateQueries({ queryKey: ["connections"] });
+      queryClient.invalidateQueries({ queryKey: ["reader"] });
+    },
+    onError: (err) => setError(err.message),
   });
 
   const follow = useMutation({
@@ -94,7 +123,7 @@ export function Following() {
         >
           <input
             className={inputClass}
-            placeholder="@user@mastodon.social, a blog URL, or @you.bsky.social@bsky.brid.gy"
+            placeholder="@user@mastodon.social, an RSS feed or site URL, or @you.bsky.social@bsky.brid.gy"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             required
@@ -108,6 +137,22 @@ export function Following() {
           </button>
         </form>
         {error && <p className="text-sm text-red-500">{error}</p>}
+
+        {feedOffer && (
+          <div className="flex items-center justify-between gap-3 rounded-md bg-amber-50 p-3 text-sm dark:bg-amber-900/20">
+            <p className="min-w-0 truncate text-zinc-700 dark:text-zinc-300">
+              Read <span className="font-mono text-xs">{feedOffer}</span> privately in your Reader?
+            </p>
+            <button
+              type="button"
+              disabled={subscribeFeed.isPending}
+              onClick={() => subscribeFeed.mutate(feedOffer)}
+              className="shrink-0 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {subscribeFeed.isPending ? "Adding…" : "Subscribe"}
+            </button>
+          </div>
+        )}
 
         {preview && (
           <div className="flex items-start gap-3 rounded-md bg-zinc-50 p-3 dark:bg-zinc-950/50">
