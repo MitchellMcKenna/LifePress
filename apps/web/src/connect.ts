@@ -65,7 +65,7 @@ export function createConnectRoutes(db: Database, auth: Auth, config: Config, br
         status: "active",
         nextPollAt: new Date(),
       });
-      return c.redirect("/app/?connected=" + encodeURIComponent(service));
+      return c.redirect(`/app/?connected=${encodeURIComponent(service)}`);
     } catch (err) {
       console.error(`[connect] ${service} code exchange failed:`, err);
       return c.text("Connection failed — the authorization could not be completed", 502);
