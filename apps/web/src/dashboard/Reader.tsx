@@ -1,7 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api.ts";
+import { Composer } from "./Composer.tsx";
 import { Following } from "./Following.tsx";
+
+const SOURCE_LABELS: Record<string, string> = {
+  ap: "Fediverse",
+  mastodon: "Mastodon",
+  bluesky: "Bluesky",
+  rss: "RSS",
+};
+const sourceLabel = (s: string) => SOURCE_LABELS[s] ?? s;
 
 interface ReaderItem {
   id: number;
@@ -34,18 +43,33 @@ function timeAgo(iso: string): string {
 export function Reader() {
   const queryClient = useQueryClient();
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [disabledSources, setDisabledSources] = useState<Set<string>>(new Set());
   const [pages, setPages] = useState<ReaderItem[][]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
 
+  // Build the sources query param: omitted when all shown, else the enabled set
+  const availableSources = (
+    (queryClient.getQueryData(["reader-sources"]) as { source: string; count: number }[]) ?? []
+  ).map((s) => s.source);
+  const sourcesParam =
+    disabledSources.size > 0
+      ? availableSources.filter((s) => !disabledSources.has(s)).join(",")
+      : undefined;
+
+  const queryBase = {
+    ...(unreadOnly ? { unread: "1" } : {}),
+    ...(sourcesParam !== undefined ? { sources: sourcesParam } : {}),
+  };
+
   const feed = useQuery({
-    queryKey: ["reader", unreadOnly],
+    queryKey: ["reader", unreadOnly, sourcesParam ?? "all"],
     queryFn: async () => {
-      const res = await api.reader.$get({
-        query: unreadOnly ? { unread: "1" } : {},
-      });
+      const res = await api.reader.$get({ query: queryBase });
       const data = await res.json();
       setPages([]); // reset pagination on refetch
       setCursor(data.nextCursor);
+      // cache the (filter-independent) source list for the chips
+      queryClient.setQueryData(["reader-sources"], data.sources);
       return data;
     },
     refetchInterval: 60_000,
@@ -54,9 +78,7 @@ export function Reader() {
   const loadMore = useMutation({
     mutationFn: async () => {
       if (!cursor) return null;
-      const res = await api.reader.$get({
-        query: { before: cursor, ...(unreadOnly ? { unread: "1" } : {}) },
-      });
+      const res = await api.reader.$get({ query: { ...queryBase, before: cursor } });
       return res.json();
     },
     onSuccess: (data) => {
@@ -66,6 +88,8 @@ export function Reader() {
       }
     },
   });
+
+  const sources = (feed.data?.sources ?? []) as { source: string; count: number }[];
 
   const markRead = useMutation({
     mutationFn: async (vars: { id: number; action: "read" | "unread" }) =>
@@ -101,6 +125,7 @@ export function Reader() {
 
   // Following management is collapsed by default so the feed leads
   const [showFollowing, setShowFollowing] = useState(false);
+  const [showComposer, setShowComposer] = useState(false);
   const followingList = useQuery({
     queryKey: ["following"],
     queryFn: async () => (await api.following.$get()).json(),
@@ -109,6 +134,28 @@ export function Reader() {
 
   return (
     <div className="space-y-4">
+      {/* Compose — collapsed to a one-liner, expands to the full composer */}
+      {showComposer ? (
+        <div className="space-y-1">
+          <Composer />
+          <button
+            type="button"
+            onClick={() => setShowComposer(false)}
+            className="px-1 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+          >
+            Collapse composer
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setShowComposer(true)}
+          className="w-full rounded-xl border border-zinc-200 bg-white px-5 py-3 text-left text-sm text-zinc-500 shadow-sm hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:text-zinc-100"
+        >
+          What's happening?
+        </button>
+      )}
+
       <div className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
         <button
           type="button"
@@ -160,6 +207,44 @@ export function Reader() {
             </button>
           </div>
         </header>
+
+        {sources.length > 1 && (
+          <div className="flex flex-wrap gap-1.5 border-b border-zinc-100 px-5 py-2.5 dark:border-zinc-800">
+            {sources.map((s) => {
+              const on = !disabledSources.has(s.source);
+              return (
+                <button
+                  key={s.source}
+                  type="button"
+                  onClick={() =>
+                    setDisabledSources((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(s.source)) next.delete(s.source);
+                      else next.add(s.source);
+                      return next;
+                    })
+                  }
+                  className={`rounded-full border px-2.5 py-0.5 text-xs ${
+                    on
+                      ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
+                      : "border-zinc-300 text-zinc-500 dark:border-zinc-700"
+                  }`}
+                >
+                  {sourceLabel(s.source)} {s.count}
+                </button>
+              );
+            })}
+            {disabledSources.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setDisabledSources(new Set())}
+                className="px-2 py-0.5 text-xs text-zinc-500 underline"
+              >
+                reset
+              </button>
+            )}
+          </div>
+        )}
 
         {items.length === 0 && !feed.isLoading && (
           <p className="px-5 py-10 text-center text-sm text-zinc-400">

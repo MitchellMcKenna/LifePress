@@ -21,7 +21,7 @@ import {
   users,
 } from "@lifepress/db";
 import { type FedContextData, resolveActor } from "@lifepress/federation";
-import { and, count, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Auth } from "../auth.ts";
@@ -821,6 +821,21 @@ export function createApi(
       const before = c.req.query("before");
       const conditions = [eq(inboxItems.userId, userId), isNull(inboxItems.deletedAt)];
       if (unreadOnly) conditions.push(isNull(inboxItems.readAt));
+      // Source filter: ?sources=rss,mastodon (empty ⇒ nothing matches)
+      const sourcesParam = c.req.query("sources");
+      if (sourcesParam !== undefined) {
+        const list = sourcesParam.split(",").filter(Boolean);
+        conditions.push(list.length > 0 ? inArray(inboxItems.source, list) : sql`1=0`);
+      }
+      // Saved view: social (short notes) vs news (articles / titled)
+      const view = c.req.query("view");
+      if (view === "news") {
+        conditions.push(
+          sql`(${inboxItems.objectType} = 'Article' OR ${inboxItems.title} IS NOT NULL)`,
+        );
+      } else if (view === "social") {
+        conditions.push(sql`${inboxItems.objectType} <> 'Article' AND ${inboxItems.title} IS NULL`);
+      }
       if (before) {
         const [ms, id] = before.split(":");
         const ts = new Date(Number(ms));
@@ -870,10 +885,18 @@ export function createApi(
             isNull(inboxItems.deletedAt),
           ),
         );
+      // Sources present in the feed (for filter chips)
+      const sourceRows = await db
+        .select({ source: inboxItems.source, count: count() })
+        .from(inboxItems)
+        .where(and(eq(inboxItems.userId, userId), isNull(inboxItems.deletedAt)))
+        .groupBy(inboxItems.source)
+        .orderBy(desc(count()));
       return c.json({
         items: page,
         nextCursor: rows.length > 40 && last ? `${last.publishedAt.getTime()}:${last.id}` : null,
         unreadCount: unread?.value ?? 0,
+        sources: sourceRows,
       });
     })
 

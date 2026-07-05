@@ -1,24 +1,23 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, authClient } from "./api.ts";
-import { Composer } from "./Composer.tsx";
 import { Connections } from "./Connections.tsx";
 import { Items } from "./Items.tsx";
 import { Login } from "./Login.tsx";
 import { Reader } from "./Reader.tsx";
 import { Settings } from "./Settings.tsx";
 
-type Tab = "reader" | "publish" | "connections" | "settings";
+type Tab = "home" | "posts" | "connections" | "settings";
 
 const TABS: Array<{ id: Tab; label: string }> = [
-  { id: "reader", label: "Reader" },
-  { id: "publish", label: "Publish" },
+  { id: "home", label: "Home" },
+  { id: "posts", label: "Posts" },
   { id: "connections", label: "Connections" },
   { id: "settings", label: "Settings" },
 ];
 
 export function App() {
-  const [tab, setTab] = useState<Tab>("reader");
+  const [tab, setTab] = useState<Tab>("home");
   const session = useQuery({
     queryKey: ["session"],
     queryFn: async () => {
@@ -78,7 +77,7 @@ export function App() {
                   }`}
                 >
                   {t.label}
-                  {t.id === "reader" && (unread.data ?? 0) > 0 && (
+                  {t.id === "home" && (unread.data ?? 0) > 0 && (
                     <span className="ml-1.5 rounded-full bg-sky-500 px-1.5 py-0.5 text-xs text-white">
                       {unread.data}
                     </span>
@@ -87,13 +86,8 @@ export function App() {
               ))}
             </nav>
 
-            {tab === "reader" && <Reader />}
-            {tab === "publish" && (
-              <div className="space-y-6">
-                <Composer />
-                <Items />
-              </div>
-            )}
+            {tab === "home" && <Reader />}
+            {tab === "posts" && <Items />}
             {tab === "connections" && <Connections />}
             {tab === "settings" && <Settings />}
           </>
