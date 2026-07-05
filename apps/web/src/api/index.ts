@@ -26,18 +26,36 @@ import { listThemes, THEMES } from "../themes/index.ts";
 
 const FEED_TYPES = /(rss|atom|xml|json\+?feed|feed\+json)/i;
 
+/** bare domain (optionally with a path), no scheme: "mitchmckenna.com", "example.org/blog" */
+const BARE_DOMAIN = /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(\/\S*)?$/i;
+
+/** Conventional feed locations, tried when a site advertises nothing */
+const COMMON_FEED_PATHS = [
+  "/feed",
+  "/rss",
+  "/feed.xml",
+  "/rss.xml",
+  "/atom.xml",
+  "/index.xml",
+  "/feed.json",
+];
+
+type DiscoveredSource =
+  | { kind: "feed"; url: string; title: string | null }
+  | { kind: "ap"; actorUrl: string };
+
 /**
- * Is `query` (or something its HTML advertises) an RSS/Atom/JSON feed?
- * Returns the usable feed URL + title, following one hop of
- * <link rel=alternate> autodiscovery so pasting a site homepage works too.
- * SSRF-guarded. Feeds are first-class follow targets, same as AP actors.
+ * Site discovery for the follow box: given a URL (scheme optional), find the
+ * best follow target. Order: the URL itself is a feed → its HTML advertises
+ * an ActivityPub actor (WordPress-AP, Ghost) → advertises a feed
+ * (<link rel=alternate>) → conventional feed paths. SSRF-guarded throughout.
  */
-async function detectFeed(
-  config: Config,
-  query: string,
-): Promise<{ url: string; title: string | null } | null> {
-  if (!/^https?:\/\//i.test(query.trim())) return null;
-  const url = query.trim();
+async function discoverSource(config: Config, query: string): Promise<DiscoveredSource | null> {
+  let url = query.trim();
+  if (!/^https?:\/\//i.test(url)) {
+    if (url.includes("@") || !BARE_DOMAIN.test(url)) return null;
+    url = `https://${url}`;
+  }
   const safeFetch = createSafeFetch({ allowPrivate: config.PUBLIC_URL.startsWith("http://") });
   const probe = async (target: string): Promise<{ feed: boolean; body: string } | null> => {
     try {
@@ -57,20 +75,46 @@ async function detectFeed(
   };
   const feedTitle = (body: string): string | null =>
     body.match(/<title[^>]*>\s*(?:<!\[CDATA\[)?([^<\]]+)/i)?.[1]?.trim() ?? null;
+
   const first = await probe(url);
-  if (first?.feed) return { url, title: feedTitle(first.body) };
-  // HTML page? one hop of feed autodiscovery
-  const alt =
-    first?.body.match(
-      /<link[^>]+rel=["']alternate["'][^>]+type=["'][^"']*(?:rss|atom|json)[^"']*["'][^>]+href=["']([^"']+)["']/i,
-    )?.[1] ??
-    first?.body.match(
-      /<link[^>]+href=["']([^"']+)["'][^>]+type=["'][^"']*(?:rss|atom)[^"']*["'][^>]*rel=["']alternate["']/i,
-    )?.[1];
-  if (!alt) return null;
-  const resolved = new URL(alt, url).href;
-  const second = await probe(resolved);
-  return second?.feed ? { url: resolved, title: feedTitle(second.body) } : null;
+  if (first?.feed) return { kind: "feed", url, title: feedTitle(first.body) };
+
+  if (first) {
+    // ActivityPub autodiscovery: prefer the fediverse actor when a site has one
+    const ap =
+      first.body.match(
+        /<link[^>]+type=["']application\/activity\+json["'][^>]+href=["']([^"']+)["']/i,
+      )?.[1] ??
+      first.body.match(
+        /<link[^>]+href=["']([^"']+)["'][^>]+type=["']application\/activity\+json["']/i,
+      )?.[1];
+    if (ap) return { kind: "ap", actorUrl: new URL(ap, url).href };
+
+    // Feed autodiscovery via <link rel=alternate>
+    const alt =
+      first.body.match(
+        /<link[^>]+rel=["']alternate["'][^>]+type=["'][^"']*(?:rss|atom|json)[^"']*["'][^>]+href=["']([^"']+)["']/i,
+      )?.[1] ??
+      first.body.match(
+        /<link[^>]+href=["']([^"']+)["'][^>]+type=["'][^"']*(?:rss|atom)[^"']*["'][^>]*rel=["']alternate["']/i,
+      )?.[1];
+    if (alt) {
+      const resolved = new URL(alt, url).href;
+      const second = await probe(resolved);
+      if (second?.feed) return { kind: "feed", url: resolved, title: feedTitle(second.body) };
+    }
+  }
+
+  // Last resort: conventional feed paths, probed concurrently, first hit in order wins
+  const base = new URL(url);
+  const candidates = COMMON_FEED_PATHS.map((p) => new URL(p, base).href);
+  const results = await Promise.all(candidates.map(probe));
+  for (let i = 0; i < candidates.length; i++) {
+    const r = results[i];
+    const candidate = candidates[i];
+    if (r?.feed && candidate) return { kind: "feed", url: candidate, title: feedTitle(r.body) };
+  }
+  return null;
 }
 
 interface ApiEnv {
@@ -498,12 +542,17 @@ export function createApi(
           .limit(1);
         if (!me) return c.json({ error: "no user" }, 400);
         const query = c.req.valid("json").query;
-        const actor = await resolveActor(fed, config, me.username, query);
+        let actor = await resolveActor(fed, config, me.username, query);
         if (!actor) {
-          // Not a fediverse actor — feeds are equally followable. Resolve as
-          // an RSS/Atom feed (with homepage autodiscovery) instead.
-          const feed = await detectFeed(config, query);
-          if (feed) {
+          // Not directly a fediverse actor — run site discovery: bare domains
+          // get https://, HTML is checked for an AP actor first (richer,
+          // push-based), then feed autodiscovery + conventional paths.
+          const source = await discoverSource(config, query);
+          if (source?.kind === "ap") {
+            actor = await resolveActor(fed, config, me.username, source.actorUrl);
+          }
+          const feed = source?.kind === "feed" ? source : null;
+          if (!actor && feed) {
             const [existingFeed] = await db
               .select({ id: connections.id })
               .from(connections)
@@ -516,9 +565,12 @@ export function createApi(
                 ),
               )
               .limit(1);
-            return c.json({ feed, alreadyFollowing: existingFeed ? "accepted" : null });
+            return c.json({
+              feed: { url: feed.url, title: feed.title },
+              alreadyFollowing: existingFeed ? "accepted" : null,
+            });
           }
-          return c.json({ error: "could not resolve that handle or URL" }, 404);
+          if (!actor) return c.json({ error: "could not resolve that handle or URL" }, 404);
         }
         const [existing] = await db
           .select({ id: following.id, state: following.state })
