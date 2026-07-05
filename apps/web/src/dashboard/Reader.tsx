@@ -40,9 +40,17 @@ function timeAgo(iso: string): string {
   return `${Math.round(diffS / 86400)}d`;
 }
 
+const VIEWS = [
+  { id: "all", label: "All" },
+  { id: "social", label: "Social" },
+  { id: "news", label: "News" },
+] as const;
+type View = (typeof VIEWS)[number]["id"];
+
 export function Reader() {
   const queryClient = useQueryClient();
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [view, setView] = useState<View>("all");
   const [disabledSources, setDisabledSources] = useState<Set<string>>(new Set());
   const [pages, setPages] = useState<ReaderItem[][]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -59,10 +67,11 @@ export function Reader() {
   const queryBase = {
     ...(unreadOnly ? { unread: "1" } : {}),
     ...(sourcesParam !== undefined ? { sources: sourcesParam } : {}),
+    ...(view !== "all" ? { view } : {}),
   };
 
   const feed = useQuery({
-    queryKey: ["reader", unreadOnly, sourcesParam ?? "all"],
+    queryKey: ["reader", unreadOnly, sourcesParam ?? "all", view],
     queryFn: async () => {
       const res = await api.reader.$get({ query: queryBase });
       const data = await res.json();
@@ -155,6 +164,24 @@ export function Reader() {
           What's happening?
         </button>
       )}
+
+      {/* Social / News / All quick-views */}
+      <div className="flex gap-1 rounded-lg bg-zinc-200/60 p-1 text-sm dark:bg-zinc-800/60">
+        {VIEWS.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            onClick={() => setView(v.id)}
+            className={`flex-1 rounded-md px-3 py-1 font-medium ${
+              view === v.id
+                ? "bg-white shadow-sm dark:bg-zinc-900"
+                : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+            }`}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
 
       <div className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
         <button
