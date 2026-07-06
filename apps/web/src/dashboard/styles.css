@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* App-shell feel (BOTM lessons): no iOS tap flash, no rubber-band on chrome */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  overscroll-behavior-y: none;
+}
+
 /* Remote HTML in the reader: constrain whatever arrives */
 .reader-content img {
   max-width: 100%;

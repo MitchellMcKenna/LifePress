@@ -2,10 +2,15 @@ import type { Config } from "@lifepress/core/config";
 import { accounts, type Database, sessions, users, verifications } from "@lifepress/db";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { bearer } from "better-auth/plugins";
 import { count } from "drizzle-orm";
 
 export function createAuth(db: Database, config: Config) {
   return betterAuth({
+    // Bearer tokens for the native app (capacitor://localhost can't use
+    // cross-origin cookies); web keeps cookie sessions unchanged.
+    plugins: [bearer()],
+    trustedOrigins: ["capacitor://localhost", "http://localhost"],
     databaseHooks: {
       user: {
         create: {
