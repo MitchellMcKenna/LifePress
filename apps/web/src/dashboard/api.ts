@@ -21,6 +21,15 @@ export const api = hc<Api>(`${instanceUrl}/api/v1`, {
   headers: authHeaders,
 });
 
+/** Instance-aware fetch for non-RPC calls (uploads etc.): prefixes the
+ * instance URL and attaches the bearer header on native. */
+export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(`${instanceUrl}${path}`, {
+    ...init,
+    headers: { ...authHeaders(), ...(init?.headers ?? {}) },
+  });
+}
+
 export const authClient = createAuthClient({
   ...(instanceUrl ? { baseURL: instanceUrl } : {}),
   fetchOptions: {

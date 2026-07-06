@@ -6,7 +6,14 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["apps/**", "packages/**", "*.json"]
+    "includes": [
+      "apps/**",
+      "packages/**",
+      "*.json",
+      "!apps/web/dist-native",
+      "!apps/web/dist-app",
+      "!ios"
+    ]
   },
   "formatter": {
     "enabled": true,

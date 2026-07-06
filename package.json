@@ -20,6 +20,8 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.2",
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.6.7",
     "@types/node": "^22.20.0",
     "turbo": "^2.10.3",
     "typescript": "^5.9.0"
@@ -30,5 +32,15 @@
       "@biomejs/biome",
       "sharp"
     ]
+  },
+  "dependencies": {
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/camera": "^7.0.5",
+    "@capacitor/core": "^7.6.7",
+    "@capacitor/haptics": "^7.0.5",
+    "@capacitor/ios": "^7.6.7",
+    "@capacitor/preferences": "^7.0.4",
+    "@capacitor/push-notifications": "^7.0.7",
+    "@capacitor/share": "^7.0.4"
   }
 }

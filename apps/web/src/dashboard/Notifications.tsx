@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api.ts";
+import { enablePush, isNative } from "./native.ts";
 
 interface Notif {
   id: number;
@@ -34,6 +35,17 @@ function timeAgo(iso: string): string {
 
 export function Notifications() {
   const queryClient = useQueryClient();
+  const [pushState, setPushState] = useState<"idle" | "enabled" | "denied">(
+    () => (localStorage.getItem("lifepress.push") as "enabled") ?? "idle",
+  );
+
+  async function onEnablePush() {
+    const ok = await enablePush(async (deviceToken) => {
+      await api["push-devices"].$post({ json: { deviceToken, platform: "ios" } });
+    });
+    setPushState(ok ? "enabled" : "denied");
+    if (ok) localStorage.setItem("lifepress.push", "enabled");
+  }
   const [pages, setPages] = useState<Notif[][]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
 
@@ -87,6 +99,25 @@ export function Notifications() {
           Mark all read
         </button>
       </header>
+
+      {isNative() && pushState !== "enabled" && (
+        <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-3 text-sm dark:border-zinc-800">
+          <p className="text-zinc-600 dark:text-zinc-400">
+            {pushState === "denied"
+              ? "Notifications are off — enable them in Settings → LifePress."
+              : "Get notified when someone replies, boosts, or follows you."}
+          </p>
+          {pushState === "idle" && (
+            <button
+              type="button"
+              onClick={onEnablePush}
+              className="shrink-0 rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+            >
+              Enable notifications
+            </button>
+          )}
+        </div>
+      )}
 
       {items.length === 0 && !feed.isLoading && (
         <p className="px-5 py-10 text-center text-sm text-zinc-400">

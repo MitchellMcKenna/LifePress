@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { api } from "./api.ts";
+import { useEffect, useState } from "react";
+import { api, apiFetch } from "./api.ts";
+import { consumePendingShare, isNative, pickPhoto } from "./native.ts";
 
 type Kind = "note" | "link" | "photo";
 
@@ -14,6 +15,24 @@ export function Composer() {
   const [error, setError] = useState<string | null>(null);
   const [posted, setPosted] = useState<string | null>(null);
   const [crosspostTo, setCrosspostTo] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const prefill = () => {
+      const share = consumePendingShare();
+      if (!share) return;
+      if (share.url) {
+        setKind("link");
+        setUrl(share.url);
+        if (share.text) setText(share.text);
+      } else if (share.text) {
+        setKind("note");
+        setText(share.text);
+      }
+    };
+    prefill();
+    window.addEventListener("lifepress:share", prefill);
+    return () => window.removeEventListener("lifepress:share", prefill);
+  }, []);
 
   const connectionsQuery = useQuery({
     queryKey: ["connections"],
@@ -33,7 +52,7 @@ export function Composer() {
         const form = new FormData();
         form.append("file", file);
         if (alt) form.append("alt", alt);
-        const up = await fetch("/api/v1/media", { method: "POST", body: form });
+        const up = await apiFetch("/api/v1/media", { method: "POST", body: form });
         if (!up.ok) throw new Error((await up.json()).error ?? "upload failed");
         const { media } = (await up.json()) as { media: { id: string } };
         body = { kind, mediaIds: [media.id], ...(text ? { text } : {}) };
@@ -108,13 +127,26 @@ export function Composer() {
         )}
         {kind === "photo" && (
           <>
-            <input
-              type="file"
-              accept="image/*"
-              className="block text-sm"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              required
-            />
+            {isNative() ? (
+              <button
+                type="button"
+                className="rounded-md border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700"
+                onClick={async () => {
+                  const picked = await pickPhoto();
+                  if (picked) setFile(picked);
+                }}
+              >
+                {file ? `📷 ${file.name} — change` : "📷 Take or choose a photo"}
+              </button>
+            ) : (
+              <input
+                type="file"
+                accept="image/*"
+                className="block text-sm"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                required
+              />
+            )}
             <input
               className={input}
               placeholder="Alt text (describe the photo)"

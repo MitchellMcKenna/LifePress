@@ -12,6 +12,8 @@ const envSchema = z.object({
   SIGNUPS: z.enum(["open", "invite", "closed"]).default("closed"),
   MEDIA_DRIVER: z.enum(["local", "s3"]).default("local"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  /** Push relay endpoint (holds the APNs key); unset = no native push */
+  PUSH_RELAY_URL: z.url().optional(),
   // Optional per-service OAuth app credentials (connector connect flows)
   STRAVA_CLIENT_ID: z.string().optional(),
   STRAVA_CLIENT_SECRET: z.string().optional(),

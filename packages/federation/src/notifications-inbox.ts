@@ -12,11 +12,18 @@ import {
   type Create,
   Like,
 } from "@fedify/fedify/vocab";
+import type { JobQueue } from "@lifepress/core";
 import { sanitizeRemoteHtml } from "@lifepress/core";
 import type { Config } from "@lifepress/core/config";
 import { type Database, items, notifications, users } from "@lifepress/db";
 import { and, eq } from "drizzle-orm";
 import type { FedContextData } from "./federation.ts";
+
+let notificationQueue: JobQueue | null = null;
+/** Wired by createLifepressFederation; push jobs are skipped when absent. */
+export function setNotificationQueue(queue: JobQueue | null): void {
+  notificationQueue = queue;
+}
 
 interface OwnedItem {
   id: number;
@@ -130,7 +137,17 @@ async function insertNotification(
       replyBodyHtml: data.reply?.bodyHtml ?? null,
       as2: data.as2 ?? null,
     })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ id: notifications.id })
+    .then(async (rows) => {
+      // New notification → push (debounced per user; no-op without relay config)
+      const created = rows[0];
+      if (created && notificationQueue) {
+        await notificationQueue
+          .send("send-push", { userId: data.userId }, { singletonKey: `push-${data.userId}` })
+          .catch(() => {});
+      }
+    });
 }
 
 export async function handleLikeNotification(

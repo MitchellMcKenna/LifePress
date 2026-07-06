@@ -15,6 +15,7 @@ import {
 } from "@fedify/fedify/vocab";
 import { PostgresKvStore, PostgresMessageQueue } from "@fedify/postgres";
 import { Temporal } from "@js-temporal/polyfill";
+import type { JobQueue } from "@lifepress/core";
 import type { Config } from "@lifepress/core/config";
 import { apActivityLog, type Database, followers, following, items, users } from "@lifepress/db";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
@@ -26,6 +27,7 @@ import {
   handleLikeNotification,
   handleReplyNotification,
   handleUndoInteraction,
+  setNotificationQueue,
 } from "./notifications-inbox.ts";
 import { itemToNote } from "./objects.ts";
 import {
@@ -45,6 +47,8 @@ export interface FederationDeps {
   /** postgres.js client — @fedify/postgres requires it (separate from pg Pool) */
   sql: Sql;
   config: Config;
+  /** Optional app job queue: notification inserts enqueue push delivery */
+  jobQueue?: JobQueue;
 }
 
 async function findUserByUsername(db: Database, username: string) {
@@ -56,7 +60,9 @@ export function createLifepressFederation({
   db,
   sql,
   config,
+  jobQueue,
 }: FederationDeps): Federation<FedContextData> {
+  setNotificationQueue(jobQueue ?? null);
   const federation = createFederation<FedContextData>({
     kv: new PostgresKvStore(sql),
     queue: new PostgresMessageQueue(sql),

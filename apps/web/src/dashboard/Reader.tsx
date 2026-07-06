@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api.ts";
 import { Composer } from "./Composer.tsx";
 import { Following } from "./Following.tsx";
@@ -135,6 +135,12 @@ export function Reader() {
   // Following management is collapsed by default so the feed leads
   const [showFollowing, setShowFollowing] = useState(false);
   const [showComposer, setShowComposer] = useState(false);
+  useEffect(() => {
+    const open = () => setShowComposer(true);
+    if (sessionStorage.getItem("lifepress.pendingShare")) open();
+    window.addEventListener("lifepress:share", open);
+    return () => window.removeEventListener("lifepress:share", open);
+  }, []);
   const followingList = useQuery({
     queryKey: ["following"],
     queryFn: async () => (await api.following.$get()).json(),

@@ -19,6 +19,7 @@ import {
   items,
   media,
   notifications,
+  pushDevices,
   users,
 } from "@lifepress/db";
 import { type FedContextData, resolveActor } from "@lifepress/federation";
@@ -1131,7 +1132,35 @@ export function createApi(
           );
         return c.json({ ok: true });
       },
-    );
+    )
+
+    // --- Push devices: the native app registers its APNs token here ---
+    .post(
+      "/push-devices",
+      zValidator(
+        "json",
+        z.object({
+          deviceToken: z.string().min(16).max(256),
+          platform: z.enum(["ios"]).default("ios"),
+        }),
+      ),
+      async (c) => {
+        const { deviceToken, platform } = c.req.valid("json");
+        await db
+          .insert(pushDevices)
+          .values({ userId: c.get("userId"), deviceToken, platform })
+          .onConflictDoUpdate({
+            target: [pushDevices.userId, pushDevices.deviceToken],
+            set: { lastSeenAt: new Date() },
+          });
+        return c.json({ ok: true }, 201);
+      },
+    )
+
+    .delete("/push-devices", async (c) => {
+      await db.delete(pushDevices).where(eq(pushDevices.userId, c.get("userId")));
+      return c.json({ ok: true });
+    });
 
   return api;
 }

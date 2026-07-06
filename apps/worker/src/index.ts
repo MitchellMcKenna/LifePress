@@ -11,6 +11,7 @@ import { type FederateJobData, federateDelete, federateItem } from "./jobs/feder
 import { type FollowJobData, sendFollow, sendUnfollow } from "./jobs/follow.ts";
 import { readerMaintenance } from "./jobs/maintenance.ts";
 import { type PollJobData, pollConnection } from "./jobs/poll.ts";
+import { type PushJobData, sendPush } from "./jobs/push.ts";
 import { schedulerTick } from "./jobs/scheduler.ts";
 
 const config = loadConfig();
@@ -23,8 +24,8 @@ await configure({
 });
 const { db } = createDb(config.DATABASE_URL);
 const sql = postgres(config.DATABASE_URL, { onnotice: () => {} });
-const fed = createLifepressFederation({ db, sql, config });
 const queue = createQueue(config.DATABASE_URL);
+const fed = createLifepressFederation({ db, sql, config, jobQueue: queue });
 const broker = createTokenBroker(config);
 // SSRF-guarded fetch for all connector traffic (relaxed on http:// dev instances)
 const safeFetch = createSafeFetch({ allowPrivate: config.PUBLIC_URL.startsWith("http://") });
@@ -52,6 +53,7 @@ async function main() {
   );
   await queue.work<FollowJobData>("send-follow", (data) => sendFollow(db, fed, config, data));
   await queue.work<FollowJobData>("send-unfollow", (data) => sendUnfollow(db, fed, config, data));
+  await queue.work<PushJobData>("send-push", (data) => sendPush(db, config, safeFetch, data));
   console.log("[worker] polling scheduler + federation delivery active");
 
   // Fedify's message queue consumer: inbox processing + outbound delivery.

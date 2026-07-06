@@ -13,3 +13,6 @@ application
 system
 public
 *.pbf
+ios
+assets
+apps/web/dist-native

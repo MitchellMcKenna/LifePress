@@ -409,3 +409,24 @@ export const notifications = pgTable(
     index("notifications_list_idx").on(t.userId, t.createdAt.desc(), t.id.desc()),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// Push devices — APNs tokens registered by the native app; pushes are
+// delivered via the relay (instances don't hold Apple credentials).
+// ---------------------------------------------------------------------------
+
+export const pushDevices = pgTable(
+  "push_devices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** 'ios' (fcm later) */
+    platform: text("platform").notNull().default("ios"),
+    deviceToken: text("device_token").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    lastSeenAt: timestamptz("last_seen_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("push_devices_token_idx").on(t.userId, t.deviceToken)],
+);
