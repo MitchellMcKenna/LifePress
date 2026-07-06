@@ -223,6 +223,14 @@ export function createApi(
           if (raw === "") {
             domainUpdate = { domain: null };
           } else {
+            const [meRow] = await db
+              .select({ settings: users.settings })
+              .from(users)
+              .where(eq(users.id, c.get("userId")))
+              .limit(1);
+            if (!getEntitlements(meRow?.settings).customDomain) {
+              return c.json({ error: "custom domains are a premium feature" }, 403);
+            }
             const clean = raw.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
             if (!/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(clean)) {
               return c.json({ error: "that doesn't look like a domain" }, 400);

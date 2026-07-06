@@ -10,6 +10,12 @@ export interface Entitlements {
   maxUploadBytes: number;
   /** Floor for adaptive polling (hosted tiers poll less aggressively) */
   minPollIntervalS: number;
+  /**
+   * Serve the public profile on the user's own domain. Real per-domain TLS
+   * cost + a "serious user" upgrade trigger → premium on hosted; always on
+   * for self-host (they own the box + certs).
+   */
+  customDomain: boolean;
 }
 
 const PLANS: Record<string, Entitlements> = {
@@ -17,16 +23,19 @@ const PLANS: Record<string, Entitlements> = {
     maxConnections: Number.POSITIVE_INFINITY,
     maxUploadBytes: 15 * 1024 * 1024,
     minPollIntervalS: 60,
+    customDomain: true,
   },
   free: {
     maxConnections: 5,
     maxUploadBytes: 0, // uploads are a paid feature on hosted
     minPollIntervalS: 3600,
+    customDomain: false,
   },
   pro: {
     maxConnections: 50,
     maxUploadBytes: 15 * 1024 * 1024,
     minPollIntervalS: 900,
+    customDomain: true,
   },
 };
 
