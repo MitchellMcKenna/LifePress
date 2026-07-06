@@ -88,6 +88,45 @@ if (existsSync(DIST_APP)) {
   );
 }
 
+// --- Custom (vanity) domains: a user points their own domain here and it
+// serves their public profile HTML. ActivityPub identity stays on the apex
+// (canonical + rel-me links point back), so federation never forks.
+app.use(async (c, next) => {
+  const host = c.req.header("host")?.split(":")[0];
+  if (!host || host === config.publicHost || host.endsWith(`.${config.publicHost}`)) {
+    return next();
+  }
+  const [user] = await db.select().from(users).where(eq(users.domain, host)).limit(1);
+  if (!user) return next();
+
+  const profile = await loadProfile(user.username);
+  if (!profile) return next();
+  profile.canonicalUrl = `${config.PUBLIC_URL}/@${user.username}`;
+  const path = new URL(c.req.url).pathname;
+
+  if (path === "/" || path === "") {
+    const { items, nextCursor } = await getTimeline(db, user.id, { before: c.req.query("before") });
+    c.header("Cache-Control", "public, max-age=60");
+    return c.html(profilePage(profile, items, { nextCursor }));
+  }
+  const itemMatch = path.match(/^\/items\/([^/]+)$/);
+  if (itemMatch?.[1]) {
+    const item = await getItemByPublicId(db, user.id, itemMatch[1]);
+    if (!item) return c.notFound();
+    c.header("Cache-Control", "public, max-age=300");
+    const syndications = (item.syndications ?? []) as Array<{ service: string; url: string }>;
+    return c.html(itemPage(profile, item, syndications));
+  }
+  if (path === "/feed.xml") {
+    const { items } = await getTimeline(db, user.id, {});
+    c.header("Content-Type", "application/rss+xml; charset=utf-8");
+    c.header("Cache-Control", "public, max-age=300");
+    return c.body(siteRss(profile, items, `https://${host}`));
+  }
+  // Dashboard/API/AP/anything else lives on the apex — send them there
+  return c.redirect(`${config.PUBLIC_URL}${path}`);
+});
+
 // --- Subdomain profiles (multi-user mode): username.<host> serves the
 // user's timeline HTML. ActivityPub identity stays on the apex domain —
 // subdomains are vanity URLs, so federation ids never depend on them.

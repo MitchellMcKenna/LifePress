@@ -8,9 +8,12 @@ export interface ProfileData {
   username: string;
   name: string | null;
   bio: string | null;
+  /** Canonical fediverse host (always the apex, never a custom domain) */
   host: string;
   followerCount: number;
   themeCss: string;
+  /** Set when served on a custom/vanity domain: the canonical apex profile URL */
+  canonicalUrl?: string;
 }
 
 export interface TimelineItem {
@@ -38,13 +41,14 @@ const SERVICE_ICONS: Record<string, string> = {
   native: "✏️",
 };
 
-export function layout(title: string, body: unknown, themeCss: string) {
+export function layout(title: string, body: unknown, themeCss: string, headExtra?: unknown) {
   return html`<!doctype html>
     <html lang="en">
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>${title}</title>
+        ${headExtra ?? ""}
         <style>
           ${raw(themeCss)}
         </style>
@@ -53,6 +57,15 @@ export function layout(title: string, body: unknown, themeCss: string) {
         ${body}
       </body>
     </html>`;
+}
+
+/** Canonical + rel-me links for pages served on a custom/vanity domain, so
+ * the AP identity (on the apex) stays authoritative and Mastodon rel-me
+ * verification points at the real profile. */
+function canonicalHead(p: ProfileData): unknown {
+  if (!p.canonicalUrl) return "";
+  return html`<link rel="canonical" href="${p.canonicalUrl}" />
+    <link rel="me" href="${p.canonicalUrl}" />`;
 }
 
 function itemCard(item: TimelineItem, username: string) {
@@ -103,6 +116,7 @@ export function profilePage(
           : ""
       }`,
     p.themeCss,
+    canonicalHead(p),
   );
 }
 
@@ -130,5 +144,6 @@ export function itemPage(p: ProfileData, item: TimelineItem, syndications: Syndi
           : ""
       }`,
     p.themeCss,
+    canonicalHead(p),
   );
 }

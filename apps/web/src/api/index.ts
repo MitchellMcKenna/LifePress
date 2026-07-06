@@ -191,13 +191,14 @@ export function createApi(
           username: users.username,
           name: users.name,
           email: users.email,
+          domain: users.domain,
           isOwner: users.isOwner,
           settings: users.settings,
         })
         .from(users)
         .where(eq(users.id, c.get("userId")))
         .limit(1);
-      return c.json({ user: user ?? null, themes: listThemes() });
+      return c.json({ user: user ?? null, themes: listThemes(), publicHost: config.publicHost });
     })
 
     .patch(
@@ -208,11 +209,37 @@ export function createApi(
           theme: z.string().optional(),
           name: z.string().max(120).optional(),
           bio: z.string().max(1000).optional(),
+          /** Custom vanity domain; "" clears it */
+          domain: z.string().max(253).optional(),
         }),
       ),
       async (c) => {
         const body = c.req.valid("json");
         if (body.theme && !THEMES[body.theme]) return c.json({ error: "unknown theme" }, 400);
+
+        let domainUpdate: { domain: string | null } | Record<string, never> = {};
+        if (body.domain !== undefined) {
+          const raw = body.domain.trim().toLowerCase();
+          if (raw === "") {
+            domainUpdate = { domain: null };
+          } else {
+            const clean = raw.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+            if (!/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(clean)) {
+              return c.json({ error: "that doesn't look like a domain" }, 400);
+            }
+            if (clean === config.publicHost || clean.endsWith(`.${config.publicHost}`)) {
+              return c.json({ error: `use a domain other than ${config.publicHost}` }, 400);
+            }
+            const [taken] = await db
+              .select({ id: users.id })
+              .from(users)
+              .where(and(eq(users.domain, clean), sql`${users.id} <> ${c.get("userId")}`))
+              .limit(1);
+            if (taken) return c.json({ error: "that domain is already in use" }, 409);
+            domainUpdate = { domain: clean };
+          }
+        }
+
         const [me] = await db
           .select({ settings: users.settings })
           .from(users)
@@ -223,6 +250,7 @@ export function createApi(
           .set({
             ...(body.name !== undefined ? { name: body.name } : {}),
             ...(body.bio !== undefined ? { bio: body.bio } : {}),
+            ...domainUpdate,
             ...(body.theme
               ? {
                   settings: {
