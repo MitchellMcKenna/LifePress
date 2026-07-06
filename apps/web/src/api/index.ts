@@ -1113,7 +1113,25 @@ export function createApi(
         .set({ readAt: new Date() })
         .where(and(eq(notifications.userId, c.get("userId")), isNull(notifications.readAt)));
       return c.json({ ok: true });
-    });
+    })
+
+    .patch(
+      "/notifications/:id",
+      zValidator("json", z.object({ action: z.enum(["read", "unread"]) })),
+      async (c) => {
+        const { action } = c.req.valid("json");
+        await db
+          .update(notifications)
+          .set({ readAt: action === "read" ? new Date() : null })
+          .where(
+            and(
+              eq(notifications.id, Number(c.req.param("id"))),
+              eq(notifications.userId, c.get("userId")),
+            ),
+          );
+        return c.json({ ok: true });
+      },
+    );
 
   return api;
 }

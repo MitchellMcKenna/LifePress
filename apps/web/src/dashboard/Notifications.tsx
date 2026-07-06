@@ -67,6 +67,11 @@ export function Notifications() {
     mutationFn: async () => api.notifications["read-all"].$post(),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["notifications"] }),
   });
+  const markRead = useMutation({
+    mutationFn: async (id: number) =>
+      api.notifications[":id"].$patch({ param: { id: String(id) }, json: { action: "read" } }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["notifications"] }),
+  });
 
   const items: Notif[] = [...((feed.data?.notifications ?? []) as Notif[]), ...pages.flat()];
 
@@ -92,7 +97,16 @@ export function Notifications() {
 
       <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
         {items.map((n) => (
-          <li key={n.id} className={`flex gap-3 px-5 py-3 ${n.readAt ? "opacity-60" : ""}`}>
+          <li
+            key={n.id}
+            className={`flex gap-3 px-5 py-3 ${n.readAt ? "opacity-60" : ""}`}
+            onClick={() => {
+              if (!n.readAt) markRead.mutate(n.id);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !n.readAt) markRead.mutate(n.id);
+            }}
+          >
             <div className="mt-0.5 w-5 shrink-0 text-center text-zinc-400">
               {ICON[n.type] ?? "•"}
             </div>

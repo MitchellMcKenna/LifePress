@@ -25,6 +25,7 @@ import {
   handleFollowNotification,
   handleLikeNotification,
   handleReplyNotification,
+  handleUndoInteraction,
 } from "./notifications-inbox.ts";
 import { itemToNote } from "./objects.ts";
 import {
@@ -148,7 +149,11 @@ export function createLifepressFederation({
     })
     .on(Undo, async (ctx, undo) => {
       const object = await undo.getObject(ctx);
-      if (!(object instanceof Follow)) return;
+      // Undo(Like/Announce) on our content → remove the notification
+      if (!(object instanceof Follow)) {
+        await handleUndoInteraction(db, config, undo.actorId?.href, object);
+        return;
+      }
       if (undo.actorId == null || object.objectId == null) return;
       const parsed = ctx.parseUri(object.objectId);
       if (parsed?.type !== "actor") return;

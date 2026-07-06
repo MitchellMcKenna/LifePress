@@ -9,6 +9,7 @@ import postgres from "postgres";
 import { type CrosspostJobData, crosspostItem } from "./jobs/crosspost.ts";
 import { type FederateJobData, federateDelete, federateItem } from "./jobs/federate.ts";
 import { type FollowJobData, sendFollow, sendUnfollow } from "./jobs/follow.ts";
+import { readerMaintenance } from "./jobs/maintenance.ts";
 import { type PollJobData, pollConnection } from "./jobs/poll.ts";
 import { schedulerTick } from "./jobs/scheduler.ts";
 
@@ -40,6 +41,8 @@ async function main() {
   );
   await queue.work("scheduler-tick", () => schedulerTick(db, queue));
   await queue.schedule("scheduler-tick", "* * * * *");
+  await queue.work("reader-maintenance", () => readerMaintenance(db));
+  await queue.schedule("reader-maintenance", "17 4 * * *"); // daily 04:17 UTC
   await queue.work<FederateJobData>("federate-item", (data) => federateItem(db, fed, config, data));
   await queue.work<FederateJobData>("federate-delete", (data) =>
     federateDelete(db, fed, config, data),

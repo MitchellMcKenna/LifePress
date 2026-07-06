@@ -4,7 +4,14 @@
  * reader handlers, which store posts FROM actors you follow.
  */
 import type { InboxContext } from "@fedify/fedify";
-import type { Accept, Activity, Announce, Create, Like } from "@fedify/fedify/vocab";
+import {
+  type Accept,
+  type Activity,
+  Announce,
+  type Object as ASObject,
+  type Create,
+  Like,
+} from "@fedify/fedify/vocab";
 import { sanitizeRemoteHtml } from "@lifepress/core";
 import type { Config } from "@lifepress/core/config";
 import { type Database, items, notifications, users } from "@lifepress/db";
@@ -193,6 +200,35 @@ export async function handleReplyNotification(
     },
   });
   console.log(`[notif] reply to ${target.uri} by ${actor.handle ?? actor.uri}`);
+  return true;
+}
+
+/**
+ * Undo of a Like/Announce that targeted our content → remove the notification.
+ * `inner` is the already-dereferenced object of the Undo. Returns true if handled.
+ */
+export async function handleUndoInteraction(
+  db: Database,
+  config: Config,
+  undoActorUri: string | undefined,
+  inner: ASObject | null,
+): Promise<boolean> {
+  if (!undoActorUri) return false;
+  const isLike = inner instanceof Like;
+  const isBoost = inner instanceof Announce;
+  if (!isLike && !isBoost) return false;
+  const target = await findOwnedItem(db, config, inner.objectId?.href);
+  if (!target) return false;
+  const type = isLike ? "like" : "boost";
+  await db
+    .delete(notifications)
+    .where(
+      and(
+        eq(notifications.userId, target.userId),
+        eq(notifications.externalId, `${undoActorUri}|${type}|${target.uri}`),
+      ),
+    );
+  console.log(`[notif] undo ${type} on ${target.uri} by ${undoActorUri}`);
   return true;
 }
 
