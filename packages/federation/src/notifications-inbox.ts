@@ -47,7 +47,7 @@ async function findOwnedItem(
   config: Config,
   uri: string | undefined,
 ): Promise<OwnedItem | null> {
-  if (!uri || !uri.startsWith(config.PUBLIC_URL)) return null;
+  if (!uri?.startsWith(config.PUBLIC_URL)) return null;
   const m = uri.match(/\/users\/([^/]+)\/items\/([^/?#]+)/);
   const username = m?.[1];
   const publicId = m?.[2];

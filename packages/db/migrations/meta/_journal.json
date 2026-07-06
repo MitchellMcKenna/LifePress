@@ -57,6 +57,13 @@
       "when": 1783301548473,
       "tag": "0007_sleepy_timeslip",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1783306852267,
+      "tag": "0008_search_fts",
+      "breakpoints": true
     }
   ]
 }

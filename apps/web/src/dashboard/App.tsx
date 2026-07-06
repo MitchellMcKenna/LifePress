@@ -8,9 +8,10 @@ import { Login } from "./Login.tsx";
 import { Notifications } from "./Notifications.tsx";
 import { getInstanceUrl, isNative, isStandalone, setToken } from "./native.ts";
 import { Reader } from "./Reader.tsx";
+import { Search } from "./Search.tsx";
 import { Settings } from "./Settings.tsx";
 
-type Tab = "home" | "notifications" | "posts" | "connections" | "settings";
+type Tab = "home" | "notifications" | "posts" | "connections" | "settings" | "search";
 
 const TABS: Array<{ id: Tab; label: string; short: string }> = [
   { id: "home", label: "Home", short: "Home" },
@@ -19,7 +20,14 @@ const TABS: Array<{ id: Tab; label: string; short: string }> = [
   { id: "connections", label: "Connections", short: "Sources" },
 ];
 
-const VALID_TABS = new Set<string>(["home", "notifications", "posts", "connections", "settings"]);
+const VALID_TABS = new Set<string>([
+  "home",
+  "notifications",
+  "posts",
+  "connections",
+  "settings",
+  "search",
+]);
 
 function tabFromHash(): Tab {
   const h = window.location.hash.replace(/^#\/?/, "");
@@ -108,6 +116,14 @@ export function App() {
             <div className="flex items-center gap-4 text-sm">
               <button
                 type="button"
+                aria-label="Search"
+                className={`${tab === "search" ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-500"} hover:text-zinc-900 dark:hover:text-zinc-100`}
+                onClick={() => setTab("search")}
+              >
+                Search
+              </button>
+              <button
+                type="button"
                 className={`${tab === "settings" ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-500"} hover:text-zinc-900 dark:hover:text-zinc-100`}
                 onClick={() => setTab("settings")}
               >
@@ -158,6 +174,7 @@ export function App() {
             {tab === "posts" && <Items />}
             {tab === "connections" && <Connections />}
             {tab === "settings" && <Settings />}
+            {tab === "search" && <Search />}
 
             {/* Bottom tab bar: phones (app-feel; safe-area padded) */}
             <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden dark:border-zinc-800 dark:bg-zinc-900/95">

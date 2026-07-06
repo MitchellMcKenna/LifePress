@@ -1160,6 +1160,85 @@ export function createApi(
     .delete("/push-devices", async (c) => {
       await db.delete(pushDevices).where(eq(pushDevices.userId, c.get("userId")));
       return c.json({ ok: true });
+    })
+
+    // --- Search: full-text across your reader + your own posts ---
+    .get("/search", async (c) => {
+      const userId = c.get("userId");
+      const q = (c.req.query("q") ?? "").trim();
+      const scope = c.req.query("scope") ?? "all"; // all | reader | posts
+      if (q.length < 2) return c.json({ results: [] });
+      const tsq = sql`websearch_to_tsquery('english', ${q})`;
+      const limit = 30;
+
+      const readerHits =
+        scope === "posts"
+          ? []
+          : await db
+              .select({
+                id: inboxItems.id,
+                kind: sql<string>`'reader'`,
+                title: inboxItems.title,
+                bodyHtml: inboxItems.bodyHtml,
+                summaryHtml: inboxItems.summaryHtml,
+                url: inboxItems.url,
+                author: inboxItems.authorName,
+                source: inboxItems.source,
+                publishedAt: inboxItems.publishedAt,
+                rank: sql<number>`ts_rank(inbox_items.search_tsv, ${tsq})`,
+              })
+              .from(inboxItems)
+              .where(
+                and(
+                  eq(inboxItems.userId, userId),
+                  isNull(inboxItems.deletedAt),
+                  sql`inbox_items.search_tsv @@ ${tsq}`,
+                ),
+              )
+              .orderBy(sql`ts_rank(inbox_items.search_tsv, ${tsq}) DESC`)
+              .limit(limit);
+
+      const postHits =
+        scope === "reader"
+          ? []
+          : await db
+              .select({
+                id: sql<number>`${items.id}`,
+                kind: sql<string>`'post'`,
+                title: items.title,
+                bodyHtml: items.bodyHtml,
+                summaryHtml: items.summaryHtml,
+                url: sql<string | null>`'/@me/items/' || ${items.publicId}`,
+                author: sql<string | null>`NULL`,
+                source: items.service,
+                publishedAt: items.publishedAt,
+                rank: sql<number>`ts_rank(items.search_tsv, ${tsq})`,
+              })
+              .from(items)
+              .where(
+                and(
+                  eq(items.userId, userId),
+                  isNull(items.deletedAt),
+                  sql`items.search_tsv @@ ${tsq}`,
+                ),
+              )
+              .orderBy(sql`ts_rank(items.search_tsv, ${tsq}) DESC`)
+              .limit(limit);
+
+      const results = [...readerHits, ...postHits]
+        .sort((a, b) => b.rank - a.rank)
+        .slice(0, limit)
+        .map((r) => ({
+          ...r,
+          // strip HTML for a compact snippet
+          snippet:
+            r.title ??
+            (r.bodyHtml ?? r.summaryHtml ?? "")
+              .replace(/<[^>]+>/g, " ")
+              .slice(0, 160)
+              .trim(),
+        }));
+      return c.json({ results });
     });
 
   return api;
