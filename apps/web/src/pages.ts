@@ -39,6 +39,21 @@ const SERVICE_ICONS: Record<string, string> = {
   hackernews: "🟧",
   reddit: "👽",
   native: "✏️",
+  // Historical services (LifePress 1.0 archive import)
+  twitter: "🐦",
+  swarm: "📍",
+  instagram: "📸",
+  flickr: "📷",
+  vimeo: "🎞️",
+  goodreads: "📚",
+  delicious: "🔖",
+  lastfm: "🎵",
+  blipfm: "🎵",
+  digg: "📰",
+  disqus: "💬",
+  dribbble: "🏀",
+  yelp: "🍔",
+  blog: "📝",
 };
 
 export function layout(title: string, body: unknown, themeCss: string, headExtra?: unknown) {
