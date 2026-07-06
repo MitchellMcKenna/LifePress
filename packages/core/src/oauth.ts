@@ -5,7 +5,7 @@
  */
 
 import { connections, type Database } from "@lifepress/db";
-import { Google, Reddit, Strava } from "arctic";
+import { Google, OAuth2Client, Reddit, Strava } from "arctic";
 import { eq } from "drizzle-orm";
 import type { Config } from "./config.ts";
 import { decryptSecretToString, encryptSecret } from "./crypto.ts";
@@ -87,6 +87,32 @@ export function createTokenBroker(config: Config): TokenBroker {
       },
       exchangeCode: async (code) => toTokenSet(await reddit.validateAuthorizationCode(code)),
       refresh: async (refreshToken) => toTokenSet(await reddit.refreshAccessToken(refreshToken)),
+    });
+  }
+
+  if (config.FOURSQUARE_CLIENT_ID && config.FOURSQUARE_CLIENT_SECRET) {
+    // Foursquare/Swarm: plain OAuth2, tokens never expire, no refresh token
+    const fsq = new OAuth2Client(
+      config.FOURSQUARE_CLIENT_ID,
+      config.FOURSQUARE_CLIENT_SECRET,
+      `${config.PUBLIC_URL}/auth/connect/swarm/callback`,
+    );
+    broker.set("swarm", {
+      service: "swarm",
+      usesPkce: false,
+      createAuthorizationURL: (state) =>
+        fsq.createAuthorizationURL("https://foursquare.com/oauth2/authenticate", state, []),
+      exchangeCode: async (code) =>
+        toTokenSet(
+          await fsq.validateAuthorizationCode(
+            "https://foursquare.com/oauth2/access_token",
+            code,
+            null,
+          ),
+        ),
+      refresh: async () => {
+        throw new Error("Foursquare tokens do not expire; re-connect if revoked");
+      },
     });
   }
 

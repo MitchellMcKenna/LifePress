@@ -6,6 +6,7 @@ import { redditConnector } from "./reddit/index.ts";
 import { registerConnector } from "./registry.ts";
 import { rssConnector } from "./rss/index.ts";
 import { stravaConnector } from "./strava/index.ts";
+import { swarmConnector } from "./swarm/index.ts";
 import { youtubeConnector } from "./youtube/index.ts";
 
 export * from "./crosspost.ts";
@@ -19,6 +20,7 @@ export {
   redditConnector,
   rssConnector,
   stravaConnector,
+  swarmConnector,
   youtubeConnector,
 };
 

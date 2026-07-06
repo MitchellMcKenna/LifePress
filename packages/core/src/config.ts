@@ -15,6 +15,8 @@ const envSchema = z.object({
   /** Push relay endpoint (holds the APNs key); unset = no native push */
   PUSH_RELAY_URL: z.url().optional(),
   // Optional per-service OAuth app credentials (connector connect flows)
+  FOURSQUARE_CLIENT_ID: z.string().optional(),
+  FOURSQUARE_CLIENT_SECRET: z.string().optional(),
   STRAVA_CLIENT_ID: z.string().optional(),
   STRAVA_CLIENT_SECRET: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
