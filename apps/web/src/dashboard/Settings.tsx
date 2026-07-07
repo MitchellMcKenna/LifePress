@@ -2,6 +2,28 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "./api.ts";
 
+type Featured = {
+  kind: "none" | "native" | "type" | "service";
+  value?: string | undefined;
+  pin: boolean;
+  pinDays: number | null;
+};
+
+const DEFAULT_FEATURED: Featured = { kind: "type", value: "Article", pin: true, pinDays: 30 };
+
+/** Featured source <-> a single <select> value. */
+function encodeSource(f: Featured): string {
+  if (f.kind === "none" || !f.pin) return "none";
+  if (f.kind === "native") return "native";
+  return `${f.kind}:${f.value}`;
+}
+function decodeSource(v: string, pinDays: number | null): Featured {
+  if (v === "none") return { kind: "none", pin: false, pinDays: null };
+  if (v === "native") return { kind: "native", pin: true, pinDays };
+  const [kind, value] = v.split(":");
+  return { kind: kind as "type" | "service", value, pin: true, pinDays };
+}
+
 export function Settings() {
   const queryClient = useQueryClient();
   const me = useQuery({
@@ -36,6 +58,31 @@ export function Settings() {
     },
     onError: (e) => setDomainErr(e.message),
   });
+
+  // --- Featured & timeline presentation ---
+  const settings = (me.data?.user?.settings ?? {}) as {
+    featured?: Featured;
+    grouping?: boolean;
+  };
+  const services = (me.data as { services?: string[] } | undefined)?.services ?? [];
+  const savedGrouping = settings.grouping !== false;
+  const savedSource = encodeSource(settings.featured ?? DEFAULT_FEATURED);
+  const savedPinDays = (settings.featured ?? DEFAULT_FEATURED).pinDays;
+
+  const [grouping, setGrouping] = useState(true);
+  const [source, setSource] = useState("type:Article");
+  const [pinDays, setPinDays] = useState<number | null>(30);
+  useEffect(() => setGrouping(savedGrouping), [savedGrouping]);
+  useEffect(() => setSource(savedSource), [savedSource]);
+  useEffect(() => setPinDays(savedPinDays), [savedPinDays]);
+
+  const savePresentation = useMutation({
+    mutationFn: async () =>
+      api.me.$patch({ json: { grouping, featured: decodeSource(source, pinDays) } }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["me"] }),
+  });
+  const presentationDirty =
+    grouping !== savedGrouping || source !== savedSource || pinDays !== savedPinDays;
 
   return (
     <div className="space-y-6">
@@ -132,6 +179,78 @@ export function Settings() {
               (once DNS + TLS are set up on the instance).
             </p>
           )}
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <header className="border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
+          <h2 className="font-medium">Timeline</h2>
+        </header>
+        <div className="space-y-5 px-5 py-4">
+          <label className="flex items-start gap-3">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={grouping}
+              onChange={(e) => setGrouping(e.target.checked)}
+            />
+            <span>
+              <span className="text-sm font-medium">Group bursts</span>
+              <span className="block text-sm text-zinc-500">
+                Fold runs of the same source on one day (10 commits, a batch of tweets) into one
+                expandable card. Photos and long-form always stay full-size.
+              </span>
+            </span>
+          </label>
+
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Featured source</p>
+            <p className="text-sm text-zinc-500">
+              Pin the latest from one source to the top of your page while it's fresh.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <select
+                className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                value={source}
+                onChange={(e) => setSource(e.target.value)}
+              >
+                <option value="none">Off (no pin)</option>
+                <option value="type:Article">My blog posts</option>
+                <option value="type:Image">My photos</option>
+                <option value="type:Video">My videos</option>
+                <option value="native">My own posts</option>
+                {services
+                  .filter((s) => s !== "native")
+                  .map((s) => (
+                    <option key={s} value={`service:${s}`}>
+                      Only: {s}
+                    </option>
+                  ))}
+              </select>
+              <select
+                className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950"
+                value={pinDays === null ? "always" : String(pinDays)}
+                onChange={(e) =>
+                  setPinDays(e.target.value === "always" ? null : Number(e.target.value))
+                }
+                disabled={source === "none"}
+              >
+                <option value="7">for 1 week</option>
+                <option value="30">for 1 month</option>
+                <option value="60">for 2 months</option>
+                <option value="always">always</option>
+              </select>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => savePresentation.mutate()}
+            disabled={!presentationDirty || savePresentation.isPending}
+            className="rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            Save
+          </button>
         </div>
       </section>
     </div>

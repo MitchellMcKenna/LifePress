@@ -3,6 +3,8 @@
  * the theme override system generalizes these in a later milestone.
  */
 import { html, raw } from "hono/html";
+import { groupTimeline, type TimelineNode } from "./grouping.ts";
+import type { FeaturedSource } from "./timeline.ts";
 
 export interface ProfileData {
   username: string;
@@ -12,6 +14,10 @@ export interface ProfileData {
   host: string;
   followerCount: number;
   themeCss: string;
+  /** Burst-grouping preference (owner setting) */
+  grouping: boolean;
+  /** Featured source driving the pinned-latest hero (owner setting) */
+  featured: FeaturedSource;
   /** Set when served on a custom/vanity domain: the canonical apex profile URL */
   canonicalUrl?: string;
 }
@@ -20,6 +26,7 @@ export interface TimelineItem {
   publicId: string;
   service: string;
   verb: string;
+  objectType: string;
   title: string | null;
   bodyHtml: string | null;
   summaryHtml: string | null;
@@ -108,11 +115,63 @@ function itemCard(item: TimelineItem, username: string) {
   </article>`;
 }
 
+/** Plural noun for a group's verb, e.g. pushed → "pushes". */
+const VERB_NOUN: Record<string, string> = {
+  posted: "posts",
+  pushed: "pushes",
+  listened: "tracks",
+  "checked-in": "check-ins",
+  starred: "stars",
+  bookmarked: "bookmarks",
+  liked: "likes",
+  commented: "comments",
+  read: "reads",
+  reviewed: "reviews",
+  watched: "videos",
+};
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function dayLabel(d: Date): string {
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()] ?? ""} ${d.getUTCFullYear()}`;
+}
+
+/** A folded burst: native <details> so it expands with zero client JS. */
+function groupCard(node: Extract<TimelineNode, { kind: "group" }>, username: string) {
+  const icon = SERVICE_ICONS[node.service] ?? "🔗";
+  const noun = VERB_NOUN[node.verb] ?? `${node.verb} items`;
+  return html`<details class="lp-group">
+    <summary>
+      <span class="lp-group-icon">${icon}</span>
+      <span class="lp-group-count">${node.items.length} ${noun}</span>
+      <span class="meta"> · ${dayLabel(node.day)} · ${node.service}</span>
+    </summary>
+    ${node.items.map((item) => itemCard(item, username))}
+  </details>`;
+}
+
+/** The featured pinned-latest item, shown above the stream. */
+function pinnedCard(item: TimelineItem, username: string) {
+  return html`<div class="lp-pinned">
+    <p class="lp-pinned-label">📌 Pinned</p>
+    ${itemCard(item, username)}
+  </div>`;
+}
+
 export function profilePage(
   p: ProfileData,
   items: TimelineItem[],
-  opts: { nextCursor?: string | null; filterService?: string } = {},
+  opts: {
+    nextCursor?: string | null;
+    filterService?: string;
+    group?: boolean;
+    pinned?: TimelineItem | null;
+  } = {},
 ) {
+  const pinnedId = opts.pinned?.publicId;
+  const streamItems = pinnedId ? items.filter((i) => i.publicId !== pinnedId) : items;
+  const nodes: TimelineNode[] = opts.group
+    ? groupTimeline(streamItems)
+    : streamItems.map((item) => ({ kind: "item", item }));
   return layout(
     p.name ?? p.username,
     html`<header class="profile">
@@ -123,8 +182,11 @@ export function profilePage(
         </p>
         ${p.bio ? html`<p>${p.bio}</p>` : ""}
       </header>
-      ${items.length === 0 ? html`<p class="empty">Nothing here yet.</p>` : ""}
-      ${items.map((item) => itemCard(item, p.username))}
+      ${opts.pinned ? pinnedCard(opts.pinned, p.username) : ""}
+      ${streamItems.length === 0 && !opts.pinned ? html`<p class="empty">Nothing here yet.</p>` : ""}
+      ${nodes.map((node) =>
+        node.kind === "group" ? groupCard(node, p.username) : itemCard(node.item, p.username),
+      )}
       ${
         opts.nextCursor
           ? html`<nav class="pager"><a href="?before=${opts.nextCursor}">Older →</a></nav>`

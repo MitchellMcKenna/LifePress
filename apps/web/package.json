@@ -13,7 +13,8 @@
     "deliver-test": "tsx --env-file=../../.env src/scripts/deliver-test.ts",
     "reader-test": "tsx --env-file=../../.env src/scripts/reader-test.ts",
     "notif-test": "tsx --env-file=../../.env src/scripts/notif-test.ts",
-    "build:native": "NATIVE=1 vite build"
+    "build:native": "NATIVE=1 vite build",
+    "test": "vitest run"
   },
   "dependencies": {
     "@fedify/fedify": "^2.3.1",
@@ -49,6 +50,7 @@
     "@vitejs/plugin-react": "^6.0.3",
     "tailwindcss": "^4.3.2",
     "tsx": "^4.23.0",
-    "vite": "^8.1.3"
+    "vite": "^8.1.3",
+    "vitest": "^4.1.9"
   }
 }

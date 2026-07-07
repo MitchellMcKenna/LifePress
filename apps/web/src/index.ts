@@ -20,9 +20,15 @@ import { createConnectRoutes } from "./connect.ts";
 import { siteRss } from "./feed.ts";
 import { configureLogging } from "./logging.ts";
 import { createLocalStorage } from "./media.ts";
-import { itemPage, type ProfileData, profilePage } from "./pages.ts";
+import { itemPage, type ProfileData, profilePage, type TimelineItem } from "./pages.ts";
 import { getTheme } from "./themes/index.ts";
-import { getItemByPublicId, getTimeline } from "./timeline.ts";
+import {
+  getItemByPublicId,
+  getPinnedItem,
+  getTimeline,
+  parseFeatured,
+  parseGrouping,
+} from "./timeline.ts";
 
 const config = loadConfig();
 await configureLogging(config.LOG_LEVEL === "debug" ? "debug" : "info");
@@ -105,9 +111,14 @@ app.use(async (c, next) => {
   const path = new URL(c.req.url).pathname;
 
   if (path === "/" || path === "") {
-    const { items, nextCursor } = await getTimeline(db, user.id, { before: c.req.query("before") });
+    const before = c.req.query("before");
+    const { items, nextCursor } = await getTimeline(db, user.id, { before });
+    const { group, pinned } = await timelinePresentation(profile, user.id, {
+      filtered: false,
+      before,
+    });
     c.header("Cache-Control", "public, max-age=60");
-    return c.html(profilePage(profile, items, { nextCursor }));
+    return c.html(profilePage(profile, items, { nextCursor, group, pinned }));
   }
   const itemMatch = path.match(/^\/items\/([^/]+)$/);
   if (itemMatch?.[1]) {
@@ -145,7 +156,11 @@ app.use(async (c, next) => {
     const profile = await loadProfile(sub);
     if (!profile) return next();
     const { items, nextCursor } = await getTimeline(db, userId, {});
-    return c.html(profilePage(profile, items, { nextCursor }));
+    const { group, pinned } = await timelinePresentation(profile, userId, {
+      filtered: false,
+      before: undefined,
+    });
+    return c.html(profilePage(profile, items, { nextCursor, group, pinned }));
   }
   // anything else on a subdomain goes to the canonical apex URL
   return c.redirect(`${config.PUBLIC_URL}${path}`);
@@ -167,7 +182,22 @@ async function loadProfile(username: string): Promise<ProfileData | null> {
     host: config.publicHost,
     followerCount: fc?.value ?? 0,
     themeCss: getTheme(user.settings).css,
+    grouping: parseGrouping(user.settings),
+    featured: parseFeatured(user.settings),
   };
+}
+
+/** Compute the grouping flag + pinned hero for a profile timeline render.
+ * Grouping applies to the unfiltered stream; the pin shows on page 1 only. */
+async function timelinePresentation(
+  profile: ProfileData,
+  userId: string,
+  opts: { filtered: boolean; before: string | undefined },
+): Promise<{ group: boolean; pinned: TimelineItem | null }> {
+  const group = profile.grouping && !opts.filtered;
+  const pinned =
+    !opts.filtered && !opts.before ? await getPinnedItem(db, userId, profile.featured) : null;
+  return { group, pinned };
 }
 
 async function userIdFor(username: string): Promise<string | null> {
@@ -189,14 +219,16 @@ async function renderTimeline(c: Context, filter: { service?: string; tag?: stri
   const profile = await loadProfile(username);
   const userId = await userIdFor(username);
   if (!profile || !userId) return c.notFound();
-  const { items, nextCursor } = await getTimeline(db, userId, {
-    before: c.req.query("before"),
-    ...filter,
-  });
+  const before = c.req.query("before");
+  const { items, nextCursor } = await getTimeline(db, userId, { before, ...filter });
+  const filtered = Boolean(filter.service || filter.tag);
+  const { group, pinned } = await timelinePresentation(profile, userId, { filtered, before });
   c.header("Cache-Control", "public, max-age=60");
   return c.html(
     profilePage(profile, items, {
       nextCursor,
+      group,
+      pinned,
       ...(filter.service ? { filterService: filter.service } : {}),
       ...(filter.tag ? { filterService: `#${filter.tag}` } : {}),
     }),

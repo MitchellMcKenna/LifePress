@@ -1,8 +1,23 @@
 import { type Database, items, itemTags, tags } from "@lifepress/db";
-import { and, desc, eq, exists, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, exists, gt, isNull, lt, or } from "drizzle-orm";
 import type { TimelineItem } from "./pages.ts";
 
 const PAGE_SIZE = 20;
+
+/** Columns that make up a TimelineItem row (shared across queries). */
+const TIMELINE_COLUMNS = {
+  id: items.id,
+  publicId: items.publicId,
+  service: items.service,
+  verb: items.verb,
+  objectType: items.objectType,
+  title: items.title,
+  bodyHtml: items.bodyHtml,
+  summaryHtml: items.summaryHtml,
+  url: items.url,
+  imageUrl: items.imageUrl,
+  publishedAt: items.publishedAt,
+} as const;
 
 export interface TimelineQuery {
   before?: string | undefined; // cursor: "<publishedAtMs>_<id>"
@@ -47,18 +62,7 @@ export async function getTimeline(
   }
 
   const rows = await db
-    .select({
-      id: items.id,
-      publicId: items.publicId,
-      service: items.service,
-      verb: items.verb,
-      title: items.title,
-      bodyHtml: items.bodyHtml,
-      summaryHtml: items.summaryHtml,
-      url: items.url,
-      imageUrl: items.imageUrl,
-      publishedAt: items.publishedAt,
-    })
+    .select(TIMELINE_COLUMNS)
     .from(items)
     .where(and(...conditions))
     .orderBy(desc(items.publishedAt), desc(items.id))
@@ -75,16 +79,7 @@ export async function getTimeline(
 export async function getItemByPublicId(db: Database, userId: string, publicId: string) {
   const [row] = await db
     .select({
-      id: items.id,
-      publicId: items.publicId,
-      service: items.service,
-      verb: items.verb,
-      title: items.title,
-      bodyHtml: items.bodyHtml,
-      summaryHtml: items.summaryHtml,
-      url: items.url,
-      imageUrl: items.imageUrl,
-      publishedAt: items.publishedAt,
+      ...TIMELINE_COLUMNS,
       visibility: items.visibility,
       deletedAt: items.deletedAt,
       syndications: items.syndications,
@@ -94,4 +89,84 @@ export async function getItemByPublicId(db: Database, userId: string, publicId: 
     .limit(1);
   if (row?.visibility !== "public" || row.deletedAt) return null;
   return row;
+}
+
+/** Owner's designated "featured" source, driving the pinned-latest hero. */
+export interface FeaturedSource {
+  kind: "none" | "native" | "type" | "service";
+  value?: string | undefined;
+  pin: boolean;
+  /** Freshness window in days; null = pin regardless of age. */
+  pinDays: number | null;
+}
+
+/** Default featured source: your blog (newest Article, fresh within a month). */
+export const DEFAULT_FEATURED: FeaturedSource = {
+  kind: "type",
+  value: "Article",
+  pin: true,
+  pinDays: 30,
+};
+
+/** Read the featured source from users.settings, applying defaults. */
+export function parseFeatured(settings: unknown): FeaturedSource {
+  const f = (settings as { featured?: Partial<FeaturedSource> } | null)?.featured;
+  if (!f || typeof f !== "object") return DEFAULT_FEATURED;
+  return {
+    kind: f.kind ?? "type",
+    value: f.value,
+    pin: f.pin !== false,
+    pinDays: f.pinDays === undefined ? 30 : f.pinDays,
+  };
+}
+
+/** Burst-grouping preference (default on). */
+export function parseGrouping(settings: unknown): boolean {
+  return (settings as { grouping?: boolean } | null)?.grouping !== false;
+}
+
+/**
+ * Newest public item matching the featured source, within the freshness
+ * window. Returns null when pinning is off, the source is "none", or nothing
+ * fresh matches (so a dormant blog quietly stops pinning).
+ */
+export async function getPinnedItem(
+  db: Database,
+  userId: string,
+  featured: FeaturedSource,
+): Promise<TimelineItem | null> {
+  if (!featured.pin || featured.kind === "none") return null;
+  const conditions = [
+    eq(items.userId, userId),
+    eq(items.visibility, "public"),
+    isNull(items.deletedAt),
+  ];
+  if (featured.kind === "native") conditions.push(eq(items.service, "native"));
+  else if (featured.kind === "service" && featured.value)
+    conditions.push(eq(items.service, featured.value));
+  else if (featured.kind === "type" && featured.value)
+    // "My blog posts / My photos" = the owner's OWN content of that type
+    // (native + imported), never a mirrored external feed (which has a connection).
+    conditions.push(eq(items.objectType, featured.value), isNull(items.connectionId));
+  else return null; // type/service selected without a value
+  if (featured.pinDays != null) {
+    conditions.push(gt(items.publishedAt, new Date(Date.now() - featured.pinDays * 86_400_000)));
+  }
+  const [row] = await db
+    .select(TIMELINE_COLUMNS)
+    .from(items)
+    .where(and(...conditions))
+    .orderBy(desc(items.publishedAt), desc(items.id))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Distinct services present in a user's public items (for the featured picker). */
+export async function listItemServices(db: Database, userId: string): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ service: items.service })
+    .from(items)
+    .where(and(eq(items.userId, userId), eq(items.visibility, "public"), isNull(items.deletedAt)))
+    .orderBy(items.service);
+  return rows.map((r) => r.service);
 }

@@ -30,6 +30,7 @@ import type { Auth } from "../auth.ts";
 import { type MediaStorage, processImage } from "../media.ts";
 import { createPost } from "../posts.ts";
 import { listThemes, THEMES } from "../themes/index.ts";
+import { listItemServices } from "../timeline.ts";
 
 const FEED_TYPES = /(rss|atom|xml|json\+?feed|feed\+json)/i;
 
@@ -198,7 +199,13 @@ export function createApi(
         .from(users)
         .where(eq(users.id, c.get("userId")))
         .limit(1);
-      return c.json({ user: user ?? null, themes: listThemes(), publicHost: config.publicHost });
+      const services = await listItemServices(db, c.get("userId"));
+      return c.json({
+        user: user ?? null,
+        themes: listThemes(),
+        publicHost: config.publicHost,
+        services,
+      });
     })
 
     .patch(
@@ -211,6 +218,17 @@ export function createApi(
           bio: z.string().max(1000).optional(),
           /** Custom vanity domain; "" clears it */
           domain: z.string().max(253).optional(),
+          /** Burst-grouping toggle */
+          grouping: z.boolean().optional(),
+          /** Featured source → pinned-latest hero */
+          featured: z
+            .object({
+              kind: z.enum(["none", "native", "type", "service"]),
+              value: z.string().max(40).optional(),
+              pin: z.boolean(),
+              pinDays: z.number().int().positive().nullable(),
+            })
+            .optional(),
         }),
       ),
       async (c) => {
@@ -253,17 +271,21 @@ export function createApi(
           .from(users)
           .where(eq(users.id, c.get("userId")))
           .limit(1);
+        const settingsPatch: Record<string, unknown> = {};
+        if (body.theme) settingsPatch.theme = body.theme;
+        if (body.grouping !== undefined) settingsPatch.grouping = body.grouping;
+        if (body.featured !== undefined) settingsPatch.featured = body.featured;
         await db
           .update(users)
           .set({
             ...(body.name !== undefined ? { name: body.name } : {}),
             ...(body.bio !== undefined ? { bio: body.bio } : {}),
             ...domainUpdate,
-            ...(body.theme
+            ...(Object.keys(settingsPatch).length
               ? {
                   settings: {
                     ...((me?.settings ?? {}) as Record<string, unknown>),
-                    theme: body.theme,
+                    ...settingsPatch,
                   },
                 }
               : {}),

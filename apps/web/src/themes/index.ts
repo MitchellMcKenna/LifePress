@@ -82,9 +82,31 @@ const terminal: Theme = {
 
 export const THEMES: Record<string, Theme> = { system, paper, terminal };
 
+/** Shared structural CSS for burst groups + the pinned hero, appended to
+ * every theme (over the same class contract) so folding/pinning look right
+ * regardless of theme. Themes can still override these classes. */
+const FEATURED_CSS = `
+  details.lp-group { border-top: 1px solid var(--line, rgba(128,128,128,0.2)); }
+  details.lp-group > summary { cursor: pointer; padding: 0.85rem 0; list-style: none;
+    display: flex; align-items: baseline; gap: 0.4rem; }
+  details.lp-group > summary::-webkit-details-marker { display: none; }
+  details.lp-group > summary::before { content: "▸"; opacity: 0.5; margin-right: 0.15rem; }
+  details.lp-group[open] > summary::before { content: "▾"; }
+  details.lp-group .lp-group-count { font-weight: 600; }
+  details.lp-group[open] > summary { border-bottom: 1px dashed var(--line, rgba(128,128,128,0.2)); }
+  details.lp-group > article.item { margin-left: 1rem; }
+  .lp-pinned { border: 1px solid var(--line, rgba(128,128,128,0.35)); border-radius: 8px;
+    padding: 0 1rem 0.5rem; margin-bottom: 1.25rem;
+    background: color-mix(in srgb, currentColor 4%, transparent); }
+  .lp-pinned-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em;
+    opacity: 0.65; margin: 0.6rem 0 0; }
+  .lp-pinned article.item { border-top: none; padding-top: 0.25rem; }
+`;
+
 export function getTheme(settings: unknown): Theme {
   const slug = (settings as { theme?: string } | null)?.theme ?? "system";
-  return THEMES[slug] ?? system;
+  const theme = THEMES[slug] ?? system;
+  return { ...theme, css: theme.css + FEATURED_CSS };
 }
 
 export function listThemes(): Array<{ slug: string; name: string }> {
