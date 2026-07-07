@@ -157,6 +157,18 @@ function pinnedCard(item: TimelineItem, username: string) {
   </div>`;
 }
 
+/** A compact card in the Featured shelf (sidebar/carousel). */
+function shelfCard(item: TimelineItem, username: string) {
+  const icon = SERVICE_ICONS[item.service] ?? "🔗";
+  const date = item.publishedAt.toISOString().slice(0, 10);
+  const permalink = `/@${username}/items/${item.publicId}`;
+  return html`<a class="lp-shelf-card" href="${item.url ?? permalink}">
+    ${item.imageUrl ? html`<img src="${item.imageUrl}" alt="" loading="lazy" />` : ""}
+    <span class="lp-shelf-title">${icon} ${item.title ?? item.verb}</span>
+    <span class="meta">${date}</span>
+  </a>`;
+}
+
 export function profilePage(
   p: ProfileData,
   items: TimelineItem[],
@@ -165,6 +177,7 @@ export function profilePage(
     filterService?: string;
     group?: boolean;
     pinned?: TimelineItem | null;
+    featuredItems?: TimelineItem[];
   } = {},
 ) {
   const pinnedId = opts.pinned?.publicId;
@@ -172,6 +185,20 @@ export function profilePage(
   const nodes: TimelineNode[] = opts.group
     ? groupTimeline(streamItems)
     : streamItems.map((item) => ({ kind: "item", item }));
+  const shelf = opts.featuredItems ?? [];
+
+  const stream = html`
+    ${opts.pinned ? pinnedCard(opts.pinned, p.username) : ""}
+    ${streamItems.length === 0 && !opts.pinned ? html`<p class="empty">Nothing here yet.</p>` : ""}
+    ${nodes.map((node) =>
+      node.kind === "group" ? groupCard(node, p.username) : itemCard(node.item, p.username),
+    )}
+    ${
+      opts.nextCursor
+        ? html`<nav class="pager"><a href="?before=${opts.nextCursor}">Older →</a></nav>`
+        : ""
+    }`;
+
   return layout(
     p.name ?? p.username,
     html`<header class="profile">
@@ -182,15 +209,16 @@ export function profilePage(
         </p>
         ${p.bio ? html`<p>${p.bio}</p>` : ""}
       </header>
-      ${opts.pinned ? pinnedCard(opts.pinned, p.username) : ""}
-      ${streamItems.length === 0 && !opts.pinned ? html`<p class="empty">Nothing here yet.</p>` : ""}
-      ${nodes.map((node) =>
-        node.kind === "group" ? groupCard(node, p.username) : itemCard(node.item, p.username),
-      )}
       ${
-        opts.nextCursor
-          ? html`<nav class="pager"><a href="?before=${opts.nextCursor}">Older →</a></nav>`
-          : ""
+        shelf.length > 0
+          ? html`<div class="lp-page">
+              <aside class="lp-shelf-wrap">
+                <p class="lp-shelf-label">Featured</p>
+                <div class="lp-shelf">${shelf.map((item) => shelfCard(item, p.username))}</div>
+              </aside>
+              <main>${stream}</main>
+            </div>`
+          : stream
       }`,
     p.themeCss,
     canonicalHead(p),

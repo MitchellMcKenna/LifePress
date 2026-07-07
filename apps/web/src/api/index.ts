@@ -220,13 +220,13 @@ export function createApi(
           domain: z.string().max(253).optional(),
           /** Burst-grouping toggle */
           grouping: z.boolean().optional(),
-          /** Featured source → pinned-latest hero */
+          /** Featured source → pinned-latest hero or Featured shelf */
           featured: z
             .object({
               kind: z.enum(["none", "native", "type", "service"]),
               value: z.string().max(40).optional(),
-              pin: z.boolean(),
-              pinDays: z.number().int().positive().nullable(),
+              mode: z.enum(["pin", "shelf"]),
+              freshDays: z.number().int().positive().nullable(),
             })
             .optional(),
         }),

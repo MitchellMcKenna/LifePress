@@ -91,33 +91,64 @@ export async function getItemByPublicId(db: Database, userId: string, publicId: 
   return row;
 }
 
-/** Owner's designated "featured" source, driving the pinned-latest hero. */
+/**
+ * Owner's designated "featured" source: content they want highlighted.
+ * Surfaced either as a single pinned-latest hero or as a Featured shelf
+ * (sidebar on desktop, carousel on mobile). Recency-gated by freshDays.
+ */
 export interface FeaturedSource {
   kind: "none" | "native" | "type" | "service";
   value?: string | undefined;
-  pin: boolean;
-  /** Freshness window in days; null = pin regardless of age. */
-  pinDays: number | null;
+  mode: "pin" | "shelf";
+  /** Freshness window in days; null = always (ignore age). */
+  freshDays: number | null;
 }
 
-/** Default featured source: your blog (newest Article, fresh within a month). */
+/** Default: your blog (newest Article), pinned while fresh within a month. */
 export const DEFAULT_FEATURED: FeaturedSource = {
   kind: "type",
   value: "Article",
-  pin: true,
-  pinDays: 30,
+  mode: "pin",
+  freshDays: 30,
 };
 
 /** Read the featured source from users.settings, applying defaults. */
 export function parseFeatured(settings: unknown): FeaturedSource {
-  const f = (settings as { featured?: Partial<FeaturedSource> } | null)?.featured;
+  const f = (
+    settings as {
+      featured?: Partial<FeaturedSource> & { pin?: boolean; pinDays?: number | null };
+    } | null
+  )?.featured;
   if (!f || typeof f !== "object") return DEFAULT_FEATURED;
   return {
     kind: f.kind ?? "type",
     value: f.value,
-    pin: f.pin !== false,
-    pinDays: f.pinDays === undefined ? 30 : f.pinDays,
+    mode: f.mode === "shelf" ? "shelf" : "pin",
+    freshDays: f.freshDays === undefined ? (f.pinDays ?? 30) : f.freshDays,
   };
+}
+
+/** Shared source predicate for pin + shelf; null when the source is unset. */
+function featuredConditions(userId: string, featured: FeaturedSource) {
+  const conditions = [
+    eq(items.userId, userId),
+    eq(items.visibility, "public"),
+    isNull(items.deletedAt),
+  ];
+  if (featured.kind === "native") conditions.push(eq(items.service, "native"));
+  else if (featured.kind === "service" && featured.value)
+    conditions.push(eq(items.service, featured.value));
+  else if (featured.kind === "type" && featured.value)
+    // "My blog posts/photos" = the owner's OWN content of that type (native +
+    // imported), never a mirrored external feed (which keeps its connection).
+    conditions.push(eq(items.objectType, featured.value), isNull(items.connectionId));
+  else return null;
+  return conditions;
+}
+
+function isFresh(publishedAt: Date, freshDays: number | null): boolean {
+  if (freshDays == null) return true;
+  return publishedAt > new Date(Date.now() - freshDays * 86_400_000);
 }
 
 /** Burst-grouping preference (default on). */
@@ -135,22 +166,11 @@ export async function getPinnedItem(
   userId: string,
   featured: FeaturedSource,
 ): Promise<TimelineItem | null> {
-  if (!featured.pin || featured.kind === "none") return null;
-  const conditions = [
-    eq(items.userId, userId),
-    eq(items.visibility, "public"),
-    isNull(items.deletedAt),
-  ];
-  if (featured.kind === "native") conditions.push(eq(items.service, "native"));
-  else if (featured.kind === "service" && featured.value)
-    conditions.push(eq(items.service, featured.value));
-  else if (featured.kind === "type" && featured.value)
-    // "My blog posts / My photos" = the owner's OWN content of that type
-    // (native + imported), never a mirrored external feed (which has a connection).
-    conditions.push(eq(items.objectType, featured.value), isNull(items.connectionId));
-  else return null; // type/service selected without a value
-  if (featured.pinDays != null) {
-    conditions.push(gt(items.publishedAt, new Date(Date.now() - featured.pinDays * 86_400_000)));
+  if (featured.mode !== "pin" || featured.kind === "none") return null;
+  const conditions = featuredConditions(userId, featured);
+  if (!conditions) return null;
+  if (featured.freshDays != null) {
+    conditions.push(gt(items.publishedAt, new Date(Date.now() - featured.freshDays * 86_400_000)));
   }
   const [row] = await db
     .select(TIMELINE_COLUMNS)
@@ -159,6 +179,31 @@ export async function getPinnedItem(
     .orderBy(desc(items.publishedAt), desc(items.id))
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * Recent items for the Featured shelf. Recency-gated: returns [] unless the
+ * newest featured item is within freshDays (so the shelf appears only when
+ * there's something recent), then shows up to `limit` recent items.
+ */
+export async function getFeaturedItems(
+  db: Database,
+  userId: string,
+  featured: FeaturedSource,
+  limit = 6,
+): Promise<TimelineItem[]> {
+  if (featured.mode !== "shelf" || featured.kind === "none") return [];
+  const conditions = featuredConditions(userId, featured);
+  if (!conditions) return [];
+  const rows = await db
+    .select(TIMELINE_COLUMNS)
+    .from(items)
+    .where(and(...conditions))
+    .orderBy(desc(items.publishedAt), desc(items.id))
+    .limit(limit);
+  const newest = rows[0];
+  if (!newest || !isFresh(newest.publishedAt, featured.freshDays)) return [];
+  return rows;
 }
 
 /** Distinct services present in a user's public items (for the featured picker). */

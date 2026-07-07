@@ -101,6 +101,28 @@ const FEATURED_CSS = `
   .lp-pinned-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em;
     opacity: 0.65; margin: 0.6rem 0 0; }
   .lp-pinned article.item { border-top: none; padding-top: 0.25rem; }
+  /* Featured shelf: horizontal carousel on mobile, right sidebar on desktop */
+  .lp-shelf-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em;
+    opacity: 0.65; margin: 0 0 0.5rem; }
+  .lp-shelf { display: flex; gap: 0.75rem; overflow-x: auto; padding-bottom: 0.5rem;
+    scroll-snap-type: x mandatory; }
+  .lp-shelf-card { flex: 0 0 13rem; scroll-snap-align: start; display: flex; flex-direction: column;
+    gap: 0.25rem; padding: 0.75rem; border: 1px solid var(--line, rgba(128,128,128,0.25));
+    border-radius: 8px; text-decoration: none;
+    background: color-mix(in srgb, currentColor 3%, transparent); }
+  .lp-shelf-card img { width: 100%; height: 6rem; object-fit: cover; border-radius: 5px; }
+  .lp-shelf-title { font-weight: 600; font-size: 0.95rem; line-height: 1.3;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .lp-shelf-wrap { margin-bottom: 1.5rem; }
+  @media (min-width: 60rem) {
+    body:has(.lp-page) { max-width: 64rem; }
+    .lp-page { display: grid; grid-template-columns: 1fr 15rem; gap: 2.5rem; align-items: start; }
+    .lp-page > main { grid-column: 1; min-width: 0; }
+    .lp-page > aside.lp-shelf-wrap { grid-column: 2; position: sticky; top: 1.5rem; margin: 0; }
+    .lp-shelf-wrap .lp-shelf { flex-direction: column; overflow: visible; }
+    .lp-shelf-wrap .lp-shelf-card { flex: initial; width: auto; }
+    .lp-shelf-wrap .lp-shelf-card img { height: 5rem; }
+  }
 `;
 
 export function getTheme(settings: unknown): Theme {

@@ -5,23 +5,23 @@ import { api } from "./api.ts";
 type Featured = {
   kind: "none" | "native" | "type" | "service";
   value?: string | undefined;
-  pin: boolean;
-  pinDays: number | null;
+  mode: "pin" | "shelf";
+  freshDays: number | null;
 };
 
-const DEFAULT_FEATURED: Featured = { kind: "type", value: "Article", pin: true, pinDays: 30 };
+const DEFAULT_FEATURED: Featured = { kind: "type", value: "Article", mode: "pin", freshDays: 30 };
 
 /** Featured source <-> a single <select> value. */
 function encodeSource(f: Featured): string {
-  if (f.kind === "none" || !f.pin) return "none";
+  if (f.kind === "none") return "none";
   if (f.kind === "native") return "native";
   return `${f.kind}:${f.value}`;
 }
-function decodeSource(v: string, pinDays: number | null): Featured {
-  if (v === "none") return { kind: "none", pin: false, pinDays: null };
-  if (v === "native") return { kind: "native", pin: true, pinDays };
+function decodeSource(v: string, mode: "pin" | "shelf", freshDays: number | null): Featured {
+  if (v === "none") return { kind: "none", mode, freshDays: null };
+  if (v === "native") return { kind: "native", mode, freshDays };
   const [kind, value] = v.split(":");
-  return { kind: kind as "type" | "service", value, pin: true, pinDays };
+  return { kind: kind as "type" | "service", value, mode, freshDays };
 }
 
 export function Settings() {
@@ -65,24 +65,31 @@ export function Settings() {
     grouping?: boolean;
   };
   const services = (me.data as { services?: string[] } | undefined)?.services ?? [];
+  const savedFeatured = settings.featured ?? DEFAULT_FEATURED;
   const savedGrouping = settings.grouping !== false;
-  const savedSource = encodeSource(settings.featured ?? DEFAULT_FEATURED);
-  const savedPinDays = (settings.featured ?? DEFAULT_FEATURED).pinDays;
+  const savedSource = encodeSource(savedFeatured);
+  const savedMode = savedFeatured.mode ?? "pin";
+  const savedFreshDays = savedFeatured.freshDays;
 
   const [grouping, setGrouping] = useState(true);
   const [source, setSource] = useState("type:Article");
-  const [pinDays, setPinDays] = useState<number | null>(30);
+  const [mode, setMode] = useState<"pin" | "shelf">("pin");
+  const [freshDays, setFreshDays] = useState<number | null>(30);
   useEffect(() => setGrouping(savedGrouping), [savedGrouping]);
   useEffect(() => setSource(savedSource), [savedSource]);
-  useEffect(() => setPinDays(savedPinDays), [savedPinDays]);
+  useEffect(() => setMode(savedMode), [savedMode]);
+  useEffect(() => setFreshDays(savedFreshDays), [savedFreshDays]);
 
   const savePresentation = useMutation({
     mutationFn: async () =>
-      api.me.$patch({ json: { grouping, featured: decodeSource(source, pinDays) } }),
+      api.me.$patch({ json: { grouping, featured: decodeSource(source, mode, freshDays) } }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["me"] }),
   });
   const presentationDirty =
-    grouping !== savedGrouping || source !== savedSource || pinDays !== savedPinDays;
+    grouping !== savedGrouping ||
+    source !== savedSource ||
+    mode !== savedMode ||
+    freshDays !== savedFreshDays;
 
   return (
     <div className="space-y-6">
@@ -204,9 +211,10 @@ export function Settings() {
           </label>
 
           <div className="space-y-2">
-            <p className="text-sm font-medium">Featured source</p>
+            <p className="text-sm font-medium">Featured</p>
             <p className="text-sm text-zinc-500">
-              Pin the latest from one source to the top of your page while it's fresh.
+              Highlight the latest from one source at the top of your page while it's fresh, either
+              pinned above the stream or as a shelf (a sidebar on desktop, a carousel on mobile).
             </p>
             <div className="flex flex-wrap gap-2">
               <select
@@ -214,7 +222,7 @@ export function Settings() {
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
               >
-                <option value="none">Off (no pin)</option>
+                <option value="none">Off</option>
                 <option value="type:Article">My blog posts</option>
                 <option value="type:Image">My photos</option>
                 <option value="type:Video">My videos</option>
@@ -229,9 +237,18 @@ export function Settings() {
               </select>
               <select
                 className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950"
-                value={pinDays === null ? "always" : String(pinDays)}
+                value={mode}
+                onChange={(e) => setMode(e.target.value as "pin" | "shelf")}
+                disabled={source === "none"}
+              >
+                <option value="pin">pinned</option>
+                <option value="shelf">as a shelf</option>
+              </select>
+              <select
+                className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950"
+                value={freshDays === null ? "always" : String(freshDays)}
                 onChange={(e) =>
-                  setPinDays(e.target.value === "always" ? null : Number(e.target.value))
+                  setFreshDays(e.target.value === "always" ? null : Number(e.target.value))
                 }
                 disabled={source === "none"}
               >
