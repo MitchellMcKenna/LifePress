@@ -3,7 +3,7 @@
  * the theme override system generalizes these in a later milestone.
  */
 import { html, raw } from "hono/html";
-import { groupTimeline, type TimelineNode } from "./grouping.ts";
+import type { TimelineNode } from "./grouping.ts";
 import type { FeaturedSource } from "./timeline.ts";
 
 export interface ProfileData {
@@ -23,6 +23,8 @@ export interface ProfileData {
 }
 
 export interface TimelineItem {
+  /** DB id, used for the keyset pagination cursor */
+  id: number;
   publicId: string;
   service: string;
   verb: string;
@@ -169,35 +171,63 @@ function shelfCard(item: TimelineItem, username: string) {
   </a>`;
 }
 
+/** Render the stream body (groups + singles). Reused by the full page and
+ * by the infinite-scroll partial response. */
+export function streamNodesHtml(nodes: TimelineNode[], username: string) {
+  return html`${nodes.map((node) =>
+    node.kind === "group" ? groupCard(node, username) : itemCard(node.item, username),
+  )}`;
+}
+
+/** The "Older" pager, which doubles as the infinite-scroll sentinel: the
+ * <a> is the no-JS fallback (loads a full page); data-next is the partial URL
+ * the JS island fetches. */
+function pager(nextCursor: string | null | undefined) {
+  if (!nextCursor) return "";
+  const q = `?before=${nextCursor}`;
+  return html`<nav class="pager" id="lp-more" data-next="${q}&amp;partial=1">
+    <a href="${q}">Older →</a>
+  </nav>`;
+}
+
+/** Progressive enhancement: turn the pager into infinite scroll. No-JS clients
+ * keep the plain "Older" link. Fetches the partial (nodes only) and reads the
+ * next cursor from the X-Next-Cursor header. */
+const INFINITE_SCROLL_JS = raw(`<script>
+(function(){
+  var s=document.getElementById('lp-more');if(!s)return;var busy=false;
+  var io=new IntersectionObserver(function(e){
+    if(!e[0].isIntersecting||busy)return;
+    var u=s.getAttribute('data-next');if(!u){io.disconnect();return;}
+    busy=true;
+    fetch(u).then(function(r){var n=r.headers.get('X-Next-Cursor')||'';
+      return r.text().then(function(t){return{t:t,n:n};});})
+    .then(function(d){
+      s.insertAdjacentHTML('beforebegin',d.t);
+      if(d.n){s.setAttribute('data-next','?before='+d.n+'&partial=1');
+        var a=s.querySelector('a');if(a)a.setAttribute('href','?before='+d.n);busy=false;}
+      else{io.disconnect();s.remove();}
+    }).catch(function(){busy=false;});
+  },{rootMargin:'500px'});
+  io.observe(s);
+})();
+</script>`);
+
 export function profilePage(
   p: ProfileData,
-  items: TimelineItem[],
   opts: {
+    nodes: TimelineNode[];
     nextCursor?: string | null;
     filterService?: string;
-    group?: boolean;
     pinned?: TimelineItem | null;
     featuredItems?: TimelineItem[];
-  } = {},
+  },
 ) {
-  const pinnedId = opts.pinned?.publicId;
-  const streamItems = pinnedId ? items.filter((i) => i.publicId !== pinnedId) : items;
-  const nodes: TimelineNode[] = opts.group
-    ? groupTimeline(streamItems)
-    : streamItems.map((item) => ({ kind: "item", item }));
   const shelf = opts.featuredItems ?? [];
-
   const stream = html`
     ${opts.pinned ? pinnedCard(opts.pinned, p.username) : ""}
-    ${streamItems.length === 0 && !opts.pinned ? html`<p class="empty">Nothing here yet.</p>` : ""}
-    ${nodes.map((node) =>
-      node.kind === "group" ? groupCard(node, p.username) : itemCard(node.item, p.username),
-    )}
-    ${
-      opts.nextCursor
-        ? html`<nav class="pager"><a href="?before=${opts.nextCursor}">Older →</a></nav>`
-        : ""
-    }`;
+    ${opts.nodes.length === 0 && !opts.pinned ? html`<p class="empty">Nothing here yet.</p>` : ""}
+    ${streamNodesHtml(opts.nodes, p.username)} ${pager(opts.nextCursor)}`;
 
   return layout(
     p.name ?? p.username,
@@ -219,7 +249,8 @@ export function profilePage(
               <main>${stream}</main>
             </div>`
           : stream
-      }`,
+      }
+      ${INFINITE_SCROLL_JS}`,
     p.themeCss,
     canonicalHead(p),
   );

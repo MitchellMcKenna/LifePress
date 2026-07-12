@@ -1,8 +1,13 @@
 import { type Database, items, itemTags, tags } from "@lifepress/db";
-import { and, desc, eq, exists, gt, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, exists, gt, isNull, lt, ne, or } from "drizzle-orm";
+import { groupTimeline, type TimelineNode } from "./grouping.ts";
 import type { TimelineItem } from "./pages.ts";
 
 const PAGE_SIZE = 20;
+/** Grouped pages aim for this many visual rows (groups + singles). */
+const TARGET_ROWS = 12;
+/** Hard cap on raw items scanned to fill one grouped page. */
+const MAX_FETCH = 150;
 
 /** Columns that make up a TimelineItem row (shared across queries). */
 const TIMELINE_COLUMNS = {
@@ -25,31 +30,37 @@ export interface TimelineQuery {
   tag?: string | undefined; // tag slug
 }
 
-export async function getTimeline(
+/** Shared keyset predicate for public timeline queries. */
+function streamConditions(
   db: Database,
   userId: string,
-  query: TimelineQuery,
-): Promise<{ items: TimelineItem[]; nextCursor: string | null }> {
+  q: {
+    service?: string | undefined;
+    tag?: string | undefined;
+    before?: string | undefined;
+    excludePublicId?: string | undefined;
+  },
+) {
   const conditions = [
     eq(items.userId, userId),
     eq(items.visibility, "public"),
     isNull(items.deletedAt),
   ];
-  if (query.service) conditions.push(eq(items.service, query.service));
-  if (query.tag) {
+  if (q.service) conditions.push(eq(items.service, q.service));
+  if (q.excludePublicId) conditions.push(ne(items.publicId, q.excludePublicId));
+  if (q.tag) {
     conditions.push(
       exists(
         db
           .select({ one: itemTags.itemId })
           .from(itemTags)
           .innerJoin(tags, eq(itemTags.tagId, tags.id))
-          .where(and(eq(itemTags.itemId, items.id), eq(tags.slug, query.tag))),
+          .where(and(eq(itemTags.itemId, items.id), eq(tags.slug, q.tag))),
       ),
     );
   }
-
-  if (query.before) {
-    const [ms, id] = query.before.split("_");
+  if (q.before) {
+    const [ms, id] = q.before.split("_");
     const publishedAt = new Date(Number(ms));
     const beforeId = Number(id);
     if (!Number.isNaN(publishedAt.getTime()) && !Number.isNaN(beforeId)) {
@@ -60,7 +71,16 @@ export async function getTimeline(
       if (cursorCondition) conditions.push(cursorCondition);
     }
   }
+  return conditions;
+}
 
+/** Raw item pagination (fixed page size) — used by the RSS feed. */
+export async function getTimeline(
+  db: Database,
+  userId: string,
+  query: TimelineQuery,
+): Promise<{ items: TimelineItem[]; nextCursor: string | null }> {
+  const conditions = streamConditions(db, userId, query);
   const rows = await db
     .select(TIMELINE_COLUMNS)
     .from(items)
@@ -74,6 +94,70 @@ export async function getTimeline(
     items: page,
     nextCursor: rows.length > PAGE_SIZE && last ? `${last.publishedAt.getTime()}_${last.id}` : null,
   };
+}
+
+/**
+ * Display-density-aware pagination for the HTML timeline: fetch a generous
+ * batch, fold it into groups, and emit ~TARGET_ROWS visual rows so every page
+ * is a consistent length regardless of how bursty that slice of history is.
+ * Never splits a burst across the page boundary: a run that touches the fetch
+ * cap is deferred whole to the next page.
+ */
+export async function getGroupedTimeline(
+  db: Database,
+  userId: string,
+  q: {
+    before?: string | undefined;
+    service?: string | undefined;
+    tag?: string | undefined;
+    group: boolean;
+    excludePublicId?: string | undefined;
+  },
+): Promise<{ nodes: TimelineNode[]; nextCursor: string | null }> {
+  const conditions = streamConditions(db, userId, q);
+  const rows = await db
+    .select(TIMELINE_COLUMNS)
+    .from(items)
+    .where(and(...conditions))
+    .orderBy(desc(items.publishedAt), desc(items.id))
+    .limit(MAX_FETCH + 1);
+  const hasMoreRaw = rows.length > MAX_FETCH;
+  const rawPage = rows.slice(0, MAX_FETCH);
+  const nodes: TimelineNode[] = q.group
+    ? groupTimeline(rawPage)
+    : rawPage.map((item) => ({ kind: "item", item }));
+  return paginateStream(nodes, hasMoreRaw);
+}
+
+/** The last raw item of a node (a group's oldest member, or the single item). */
+function lastItemOf(node: TimelineNode): TimelineItem | undefined {
+  return node.kind === "group" ? node.items[node.items.length - 1] : node.item;
+}
+
+/**
+ * Decide how many folded nodes make up one page and the resulting cursor.
+ * Takes up to `targetRows` nodes; if that consumes every fetched node while
+ * more raw items exist, the last node may be a run continuing past the fetch
+ * cap, so it is deferred whole (unless it's the only node) to avoid splitting
+ * a burst across the page boundary. Pure — exported for tests.
+ */
+export function paginateStream(
+  nodes: TimelineNode[],
+  hasMoreRaw: boolean,
+  targetRows = TARGET_ROWS,
+): { nodes: TimelineNode[]; nextCursor: string | null } {
+  let count = Math.min(targetRows, nodes.length);
+  if (count >= nodes.length && hasMoreRaw && nodes.length > 1) count -= 1;
+  const taken = nodes.slice(0, count);
+
+  const more = count < nodes.length || hasMoreRaw;
+  let nextCursor: string | null = null;
+  if (more) {
+    const last = taken[taken.length - 1];
+    const lastItem = last ? lastItemOf(last) : undefined;
+    if (lastItem) nextCursor = `${lastItem.publishedAt.getTime()}_${lastItem.id}`;
+  }
+  return { nodes: taken, nextCursor };
 }
 
 export async function getItemByPublicId(db: Database, userId: string, publicId: string) {

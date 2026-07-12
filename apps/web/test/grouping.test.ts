@@ -6,6 +6,7 @@ let seq = 0;
 function mk(over: Partial<TimelineItem> = {}): TimelineItem {
   seq++;
   return {
+    id: seq,
     publicId: `id${seq}`,
     service: "twitter",
     verb: "posted",
