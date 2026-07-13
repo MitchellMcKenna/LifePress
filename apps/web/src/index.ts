@@ -51,6 +51,7 @@ const broker = createTokenBroker(config);
 await queue.start();
 const MEDIA_DIR = new URL("../../../media-uploads", import.meta.url).pathname;
 const storage = createLocalStorage(MEDIA_DIR);
+const FONTS_DIR = new URL("../fonts", import.meta.url).pathname;
 
 const app = new Hono();
 
@@ -83,6 +84,18 @@ app.use(
   serveStatic({
     root: relative(process.cwd(), MEDIA_DIR) || ".",
     rewriteRequestPath: (p) => p.replace(/^\/media/, ""),
+  }),
+);
+
+// Self-hosted theme fonts (woff2); long-cached, immutable filenames
+app.use(
+  "/fonts/*",
+  serveStatic({
+    root: relative(process.cwd(), FONTS_DIR) || ".",
+    rewriteRequestPath: (p) => p.replace(/^\/fonts/, ""),
+    onFound: (_path, c) => {
+      c.header("Cache-Control", "public, max-age=31536000, immutable");
+    },
   }),
 );
 
