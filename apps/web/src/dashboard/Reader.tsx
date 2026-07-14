@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api.ts";
 import { Composer } from "./Composer.tsx";
 import { Following } from "./Following.tsx";
+import { Check, Heart, HeartFill, Repeat, Reply } from "./icons.tsx";
 
 const SOURCE_LABELS: Record<string, string> = {
   ap: "Fediverse",
@@ -11,6 +12,23 @@ const SOURCE_LABELS: Record<string, string> = {
   rss: "RSS",
 };
 const sourceLabel = (s: string) => SOURCE_LABELS[s] ?? s;
+
+// Deterministic avatar fallback (initials on a hashed accent) for authors
+// without an avatar image.
+const AVA_COLORS = ["#7c5cff", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899", "#64748b", "#8b5cf6"];
+function avaColor(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return AVA_COLORS[h % AVA_COLORS.length] ?? "#64748b";
+}
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0];
+  if (!first) return "?";
+  if (parts.length === 1) return first.slice(0, 2).toUpperCase();
+  const last = parts[parts.length - 1] ?? first;
+  return ((first[0] ?? "") + (last[0] ?? "")).toUpperCase();
+}
 
 interface ReaderItem {
   id: number;
@@ -148,16 +166,12 @@ export function Reader() {
   const followingCount = followingList.data?.following?.length;
 
   return (
-    <div className="space-y-4">
+    <div>
       {/* Compose — collapsed to a one-liner, expands to the full composer */}
       {showComposer ? (
-        <div className="space-y-1">
+        <div className="mb-4 space-y-1">
           <Composer />
-          <button
-            type="button"
-            onClick={() => setShowComposer(false)}
-            className="px-1 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
-          >
+          <button type="button" onClick={() => setShowComposer(false)} className="lp-ghost px-1">
             Collapse composer
           </button>
         </div>
@@ -165,84 +179,46 @@ export function Reader() {
         <button
           type="button"
           onClick={() => setShowComposer(true)}
-          className="w-full rounded-xl border border-zinc-200 bg-white px-5 py-3 text-left text-sm text-zinc-500 shadow-sm hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:text-zinc-100"
+          className="lp-panel mb-4 block w-full px-4 py-3 text-left text-[color:var(--lp-muted)]"
         >
           What's happening?
         </button>
       )}
 
-      {/* Social / News / All quick-views */}
-      <div className="flex gap-1 rounded-lg bg-zinc-200/60 p-1 text-sm dark:bg-zinc-800/60">
-        {VIEWS.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            onClick={() => setView(v.id)}
-            className={`flex-1 rounded-md px-3 py-1 font-medium ${
-              view === v.id
-                ? "bg-white shadow-sm dark:bg-zinc-900"
-                : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-            }`}
-          >
-            {v.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      {/* Following management (collapsed by default so the feed leads) */}
+      <div className="lp-panel mb-4">
         <button
           type="button"
           onClick={() => setShowFollowing(!showFollowing)}
-          className="flex w-full items-center justify-between px-5 py-3 text-sm"
+          className="flex w-full items-center justify-between px-4 py-3 text-sm"
         >
           <span className="font-medium">
             Following{followingCount != null ? ` · ${followingCount}` : ""}
           </span>
-          <span className="text-zinc-500">
-            {showFollowing ? "Hide" : "Manage · follow someone"}
-          </span>
+          <span className="lp-label">{showFollowing ? "Hide" : "Manage · follow someone"}</span>
         </button>
         {showFollowing && (
-          <div className="border-t border-zinc-100 dark:border-zinc-800">
+          <div className="border-t border-[color:var(--lp-line)]">
             <Following embedded />
           </div>
         )}
       </div>
 
-      <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <header className="flex items-center justify-between border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
-          <h2 className="font-medium">
-            Feed{" "}
-            {unreadCount > 0 && (
-              <span className="ml-1 rounded-full bg-zinc-900 px-2 py-0.5 text-xs text-white dark:bg-zinc-100 dark:text-zinc-900">
-                {unreadCount}
-              </span>
-            )}
-          </h2>
-          <div className="flex gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => setUnreadOnly(!unreadOnly)}
-              className={`rounded border px-2 py-1 ${
-                unreadOnly
-                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                  : "border-zinc-300 dark:border-zinc-700"
-              }`}
-            >
-              Unread only
-            </button>
-            <button
-              type="button"
-              onClick={() => readAll.mutate()}
-              className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-            >
-              Mark all read
-            </button>
-          </div>
-        </header>
-
+      {/* Filters: view + per-source chips + unread/mark-all */}
+      <div className="lp-filters">
+        {VIEWS.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            onClick={() => setView(v.id)}
+            className={`lp-chip ${view === v.id ? "on" : ""}`}
+          >
+            {v.label}
+          </button>
+        ))}
         {sources.length > 1 && (
-          <div className="flex flex-wrap gap-1.5 border-b border-zinc-100 px-5 py-2.5 dark:border-zinc-800">
+          <>
+            <span className="lp-vdiv" />
             {sources.map((s) => {
               const on = !disabledSources.has(s.source);
               return (
@@ -257,13 +233,9 @@ export function Reader() {
                       return next;
                     })
                   }
-                  className={`rounded-full border px-2.5 py-0.5 text-xs ${
-                    on
-                      ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                      : "border-zinc-300 text-zinc-500 dark:border-zinc-700"
-                  }`}
+                  className={`lp-chip ${on ? "on" : ""}`}
                 >
-                  {sourceLabel(s.source)} {s.count}
+                  {sourceLabel(s.source)} <span className="lp-n">{s.count}</span>
                 </button>
               );
             })}
@@ -271,64 +243,79 @@ export function Reader() {
               <button
                 type="button"
                 onClick={() => setDisabledSources(new Set())}
-                className="px-2 py-0.5 text-xs text-zinc-500 underline"
+                className="lp-ghost"
               >
                 reset
               </button>
             )}
-          </div>
+          </>
         )}
+        <span className="lp-spacer" />
+        <button
+          type="button"
+          onClick={() => setUnreadOnly(!unreadOnly)}
+          className={`lp-chip ${unreadOnly ? "on" : ""}`}
+        >
+          Unread only{unreadCount > 0 ? <span className="lp-n">{unreadCount}</span> : null}
+        </button>
+        <button type="button" onClick={() => readAll.mutate()} className="lp-ghost">
+          <Check size={13} /> Mark all read
+        </button>
+      </div>
 
-        {items.length === 0 && !feed.isLoading && (
-          <p className="px-5 py-10 text-center text-sm text-zinc-400">
-            {unreadOnly ? "All caught up." : "Nothing here yet — follow someone above."}
-          </p>
-        )}
+      {items.length === 0 && !feed.isLoading && (
+        <p className="lp-panel lp-panel-body text-center lp-label">
+          {unreadOnly ? "All caught up." : "Nothing here yet — follow someone above."}
+        </p>
+      )}
 
-        <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-          {items.map((item) => (
-            <li
-              key={item.id}
-              className={`px-5 py-4 ${item.readAt ? "opacity-60" : ""}`}
-              onClick={() => {
-                if (!item.readAt) markRead.mutate({ id: item.id, action: "read" });
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !item.readAt) {
-                  markRead.mutate({ id: item.id, action: "read" });
-                }
-              }}
-            >
-              {item.boostedBy && (
-                <p className="mb-1 text-xs text-zinc-500">
-                  Boosted by {item.boostedBy.name ?? item.boostedBy.handle}
-                </p>
-              )}
-              <div className="flex items-center gap-2">
-                {item.authorAvatarUrl ? (
-                  <img src={item.authorAvatarUrl} alt="" className="h-6 w-6 rounded-full" />
-                ) : (
-                  <div className="h-6 w-6 rounded-full bg-zinc-200 dark:bg-zinc-700" />
-                )}
-                <span className="text-sm font-medium">
-                  {item.authorName ?? item.authorHandle ?? item.source}
-                </span>
-                {item.authorHandle && (
-                  <span className="text-xs text-zinc-500">{item.authorHandle}</span>
-                )}
-                <span className="ml-auto flex items-center gap-2 text-xs text-zinc-400">
-                  {!item.readAt && <span className="h-2 w-2 rounded-full bg-sky-500" />}
-                  {item.url ? (
-                    <a href={item.url} target="_blank" rel="noreferrer" className="underline">
-                      {timeAgo(item.publishedAt)}
-                    </a>
-                  ) : (
-                    timeAgo(item.publishedAt)
-                  )}
-                </span>
+      {items.map((item) => {
+        const name = item.authorName ?? item.authorHandle ?? item.source;
+        return (
+          <article
+            key={item.id}
+            className={`lp-card ${item.readAt ? "read" : ""}`}
+            onClick={() => {
+              if (!item.readAt) markRead.mutate({ id: item.id, action: "read" });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !item.readAt) {
+                markRead.mutate({ id: item.id, action: "read" });
+              }
+            }}
+          >
+            {item.boostedBy && (
+              <div className="lp-boost">
+                <Repeat size={12} /> Boosted by {item.boostedBy.name ?? item.boostedBy.handle}
               </div>
-              {item.title && (
-                <h3 className="mt-1 text-sm font-semibold">
+            )}
+            <div className="lp-row">
+              {!item.readAt && <span className="lp-dot" />}
+              {item.authorAvatarUrl ? (
+                <img src={item.authorAvatarUrl} alt="" className="lp-ava" />
+              ) : (
+                <span className="lp-ava" style={{ background: avaColor(name) }}>
+                  {initials(name)}
+                </span>
+              )}
+              <div className="lp-who">
+                <b>{name}</b>
+                {item.authorHandle && <span>{item.authorHandle}</span>}
+              </div>
+              <span className="lp-src">{sourceLabel(item.source)}</span>
+              <span className="lp-time">
+                {item.url ? (
+                  <a href={item.url} target="_blank" rel="noreferrer">
+                    {timeAgo(item.publishedAt)}
+                  </a>
+                ) : (
+                  timeAgo(item.publishedAt)
+                )}
+              </span>
+            </div>
+            {item.title && (
+              <div className="lp-txt">
+                <b className="t">
                   {item.url ? (
                     <a href={item.url} target="_blank" rel="noreferrer">
                       {item.title}
@@ -336,32 +323,29 @@ export function Reader() {
                   ) : (
                     item.title
                   )}
-                </h3>
-              )}
-              {item.bodyHtml && (
-                <div
-                  className="reader-content mt-1 text-sm"
-                  // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized at write time server-side
-                  dangerouslySetInnerHTML={{ __html: item.bodyHtml }}
-                />
-              )}
-              {!item.bodyHtml && item.summaryHtml && (
-                <div
-                  className="reader-content mt-1 text-sm text-zinc-600 dark:text-zinc-400"
-                  // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized at write time server-side
-                  dangerouslySetInnerHTML={{ __html: item.summaryHtml }}
-                />
-              )}
-              {item.imageUrl && !item.bodyHtml?.includes("<img") && (
-                <img
-                  src={item.imageUrl}
-                  alt=""
-                  loading="lazy"
-                  className="mt-2 max-h-80 rounded-md object-cover"
-                />
-              )}
+                </b>
+              </div>
+            )}
+            {item.bodyHtml && (
+              <div
+                className="lp-txt reader-content"
+                // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized at write time server-side
+                dangerouslySetInnerHTML={{ __html: item.bodyHtml }}
+              />
+            )}
+            {!item.bodyHtml && item.summaryHtml && (
+              <div
+                className="lp-txt reader-content"
+                // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized at write time server-side
+                dangerouslySetInnerHTML={{ __html: item.summaryHtml }}
+              />
+            )}
+            {item.imageUrl && !item.bodyHtml?.includes("<img") && (
+              <img src={item.imageUrl} alt="" loading="lazy" className="lp-pic" />
+            )}
+            <div className="lp-acts">
               {item.interact && (
-                <div className="mt-2 flex items-center gap-4 text-xs text-zinc-500">
+                <>
                   <button
                     type="button"
                     disabled={!!item.likedAt || interact.isPending}
@@ -369,10 +353,10 @@ export function Reader() {
                       e.stopPropagation();
                       interact.mutate({ id: item.id, action: "like" });
                     }}
-                    className={`hover:text-amber-500 disabled:cursor-default ${item.likedAt ? "text-amber-500" : ""}`}
+                    className={`lp-act ${item.likedAt ? "on" : ""}`}
                     title={item.likedAt ? "Liked" : "Like"}
                   >
-                    {item.likedAt ? "★ Liked" : "☆ Like"}
+                    {item.likedAt ? <HeartFill size={15} /> : <Heart size={15} />}
                   </button>
                   <button
                     type="button"
@@ -381,10 +365,10 @@ export function Reader() {
                       e.stopPropagation();
                       interact.mutate({ id: item.id, action: "boost" });
                     }}
-                    className={`hover:text-emerald-500 disabled:cursor-default ${item.boostedAt ? "text-emerald-500" : ""}`}
+                    className={`lp-act ${item.boostedAt ? "on" : ""}`}
                     title={item.boostedAt ? "Boosted" : "Boost"}
                   >
-                    {item.boostedAt ? "⇄ Boosted" : "⇄ Boost"}
+                    <Repeat size={15} />
                   </button>
                   <button
                     type="button"
@@ -393,59 +377,70 @@ export function Reader() {
                       setReplyingTo(replyingTo === item.id ? null : item.id);
                       setReplyText("");
                     }}
-                    className="hover:text-sky-500"
+                    className="lp-act"
                   >
-                    ↩ Reply
+                    <Reply size={15} /> Reply
                   </button>
                   {interact.isError && (
-                    <span className="text-red-500">{interact.error.message}</span>
+                    <span className="text-[color:var(--lp-danger)] text-xs">
+                      {interact.error.message}
+                    </span>
                   )}
-                </div>
+                </>
               )}
-              {replyingTo === item.id && (
-                <form
-                  className="mt-2 flex gap-2"
-                  onClick={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (replyText.trim()) {
-                      interact.mutate({ id: item.id, action: "reply", text: replyText.trim() });
-                    }
-                  }}
+              <button
+                type="button"
+                className="lp-act end"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  markRead.mutate({ id: item.id, action: item.readAt ? "unread" : "read" });
+                }}
+              >
+                <Check size={14} /> {item.readAt ? "Unread" : "Read"}
+              </button>
+            </div>
+            {replyingTo === item.id && (
+              <form
+                className="lp-replybox"
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (replyText.trim()) {
+                    interact.mutate({ id: item.id, action: "reply", text: replyText.trim() });
+                  }
+                }}
+              >
+                <input
+                  placeholder={`Reply as your ${item.source} account…`}
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  disabled={interact.isPending || !replyText.trim()}
+                  className="lp-btn sm"
                 >
-                  <input
-                    className="w-full rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-950"
-                    placeholder={`Reply as your ${item.source} account…`}
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    disabled={interact.isPending || !replyText.trim()}
-                    className="shrink-0 rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-                  >
-                    Send
-                  </button>
-                </form>
-              )}
-            </li>
-          ))}
-        </ul>
+                  Send
+                </button>
+              </form>
+            )}
+          </article>
+        );
+      })}
 
-        {cursor && (
-          <div className="border-t border-zinc-100 px-5 py-3 text-center dark:border-zinc-800">
-            <button
-              type="button"
-              disabled={loadMore.isPending}
-              onClick={() => loadMore.mutate()}
-              className="text-sm text-zinc-500 underline hover:text-zinc-900 disabled:opacity-50 dark:hover:text-zinc-100"
-            >
-              {loadMore.isPending ? "Loading…" : "Load more"}
-            </button>
-          </div>
-        )}
-      </section>
+      {cursor && (
+        <div className="py-2 text-center">
+          <button
+            type="button"
+            disabled={loadMore.isPending}
+            onClick={() => loadMore.mutate()}
+            className="lp-btn line"
+          >
+            {loadMore.isPending ? "Loading…" : "Load older"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

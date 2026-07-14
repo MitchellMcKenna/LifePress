@@ -88,31 +88,23 @@ export function Notifications() {
   const items: Notif[] = [...((feed.data?.notifications ?? []) as Notif[]), ...pages.flat()];
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <header className="flex items-center justify-between border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
-        <h2 className="font-medium">Notifications</h2>
-        <button
-          type="button"
-          onClick={() => readAll.mutate()}
-          className="rounded border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-        >
+    <section className="lp-panel">
+      <header className="lp-panel-head">
+        <b className="lp-title">Notifications</b>
+        <button type="button" onClick={() => readAll.mutate()} className="lp-ghost">
           Mark all read
         </button>
       </header>
 
       {isNative() && pushState !== "enabled" && (
-        <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-3 text-sm dark:border-zinc-800">
-          <p className="text-zinc-600 dark:text-zinc-400">
+        <div className="flex items-center justify-between gap-3 border-b border-[color:var(--lp-line)] px-4 py-3 text-sm">
+          <p className="text-[color:var(--lp-muted)]">
             {pushState === "denied"
               ? "Notifications are off — enable them in Settings → LifePress."
               : "Get notified when someone replies, boosts, or follows you."}
           </p>
           {pushState === "idle" && (
-            <button
-              type="button"
-              onClick={onEnablePush}
-              className="shrink-0 rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-            >
+            <button type="button" onClick={onEnablePush} className="lp-btn sm shrink-0">
               Enable notifications
             </button>
           )}
@@ -120,17 +112,17 @@ export function Notifications() {
       )}
 
       {items.length === 0 && !feed.isLoading && (
-        <p className="px-5 py-10 text-center text-sm text-zinc-400">
+        <p className="lp-panel-body text-center lp-label">
           No notifications yet. When someone favorites, boosts, replies to, or follows you from the
           fediverse, it shows up here.
         </p>
       )}
 
-      <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+      <ul className="lp-divide">
         {items.map((n) => (
           <li
             key={n.id}
-            className={`flex gap-3 px-5 py-3 ${n.readAt ? "opacity-60" : ""}`}
+            className={`flex gap-3 px-4 py-3 ${n.readAt ? "opacity-60" : ""}`}
             onClick={() => {
               if (!n.readAt) markRead.mutate(n.id);
             }}
@@ -138,30 +130,36 @@ export function Notifications() {
               if (e.key === "Enter" && !n.readAt) markRead.mutate(n.id);
             }}
           >
-            <div className="mt-0.5 w-5 shrink-0 text-center text-zinc-400">
+            <div className="mt-0.5 w-5 shrink-0 text-center text-[color:var(--lp-volt-text)]">
               {ICON[n.type] ?? "•"}
             </div>
             {n.actorAvatarUrl ? (
-              <img src={n.actorAvatarUrl} alt="" className="h-8 w-8 shrink-0 rounded-full" />
+              <img src={n.actorAvatarUrl} alt="" className="h-9 w-9 shrink-0 rounded-full" />
             ) : (
-              <div className="h-8 w-8 shrink-0 rounded-full bg-zinc-200 dark:bg-zinc-700" />
+              <div className="h-9 w-9 shrink-0 rounded-full bg-[color:var(--lp-panel2)]" />
             )}
             <div className="min-w-0 flex-1">
               <p className="text-sm">
                 <span className="font-medium">{n.actorName ?? n.actorHandle ?? "Someone"}</span>{" "}
-                <span className="text-zinc-500">{VERB[n.type] ?? n.type}</span>{" "}
-                <span className="text-xs text-zinc-400">· {timeAgo(n.createdAt)}</span>
+                <span className="text-[color:var(--lp-muted)]">{VERB[n.type] ?? n.type}</span>{" "}
+                <span className="text-xs text-[color:var(--lp-muted)]">
+                  · {timeAgo(n.createdAt)}
+                </span>
               </p>
-              {n.actorHandle && <p className="truncate text-xs text-zinc-500">{n.actorHandle}</p>}
+              {n.actorHandle && (
+                <p className="truncate text-xs text-[color:var(--lp-muted)]">{n.actorHandle}</p>
+              )}
               {n.type === "reply" && n.replyBodyHtml && (
                 <div
-                  className="reader-content mt-1 rounded-md bg-zinc-50 p-2 text-sm dark:bg-zinc-950/50"
+                  className="reader-content mt-1 rounded-lg bg-[color:var(--lp-bg)] p-2 text-sm"
                   // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized at write time server-side
                   dangerouslySetInnerHTML={{ __html: n.replyBodyHtml }}
                 />
               )}
               {n.type !== "reply" && n.targetSnippet && (
-                <p className="mt-0.5 truncate text-xs text-zinc-500">“{n.targetSnippet}”</p>
+                <p className="mt-0.5 truncate text-xs text-[color:var(--lp-muted)]">
+                  “{n.targetSnippet}”
+                </p>
               )}
             </div>
           </li>
@@ -169,12 +167,12 @@ export function Notifications() {
       </ul>
 
       {cursor && (
-        <div className="border-t border-zinc-100 px-5 py-3 text-center dark:border-zinc-800">
+        <div className="border-t border-[color:var(--lp-line)] px-4 py-3 text-center">
           <button
             type="button"
             disabled={loadMore.isPending}
             onClick={() => loadMore.mutate()}
-            className="text-sm text-zinc-500 underline hover:text-zinc-900 disabled:opacity-50 dark:hover:text-zinc-100"
+            className="lp-btn line"
           >
             {loadMore.isPending ? "Loading…" : "Load more"}
           </button>

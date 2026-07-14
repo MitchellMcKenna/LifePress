@@ -50,8 +50,7 @@ function relative(iso: string | null): string {
   return rtf.format(Math.round(diffS / 86400), "day");
 }
 
-const inputClass =
-  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950";
+const inputClass = "lp-input";
 
 /** Collapsible "How to set this up" help block. */
 function SetupHelp({ help, helpUrl }: { help?: string | undefined; helpUrl?: string | undefined }) {
@@ -59,15 +58,11 @@ function SetupHelp({ help, helpUrl }: { help?: string | undefined; helpUrl?: str
   if (!help) return null;
   return (
     <div className="text-xs">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="text-zinc-500 underline hover:text-zinc-900 dark:hover:text-zinc-100"
-      >
+      <button type="button" onClick={() => setOpen(!open)} className="lp-ghost underline">
         {open ? "▾ Hide setup help" : "▸ How to set this up"}
       </button>
       {open && (
-        <div className="mt-2 whitespace-pre-line rounded-md bg-zinc-100 p-3 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+        <div className="mt-2 whitespace-pre-line rounded-lg bg-[color:var(--lp-panel2)] p-3 text-[color:var(--lp-muted)]">
           {help}
           {helpUrl && (
             <div className="mt-1">
@@ -113,14 +108,10 @@ export function Connections() {
   const services = (servicesQuery.data?.services ?? []) as ServiceInfo[];
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <header className="flex items-center justify-between border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
-        <h2 className="font-medium">Connections</h2>
-        <button
-          type="button"
-          onClick={() => setAdding(!adding)}
-          className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900"
-        >
+    <section className="lp-panel">
+      <header className="lp-panel-head">
+        <b className="lp-title">Connections</b>
+        <button type="button" onClick={() => setAdding(!adding)} className="lp-btn sm">
           {adding ? "Close" : "+ Add"}
         </button>
       </header>
@@ -136,14 +127,14 @@ export function Connections() {
       )}
 
       {rows.length === 0 && !connectionsQuery.isLoading && (
-        <p className="px-5 py-8 text-center text-sm text-zinc-400">
+        <p className="lp-panel-body text-center lp-label">
           No connections yet — add your first source above.
         </p>
       )}
 
-      <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+      <div className="lp-divide">
         {rows.map((row) => (
-          <li key={row.id} className="px-5 py-4">
+          <div key={row.id} className="px-4 py-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -180,24 +171,24 @@ export function Connections() {
                   </p>
                 )}
               </div>
-              <div className="flex shrink-0 flex-wrap gap-2 text-xs">
+              <div className="lp-ops">
                 <button
                   type="button"
-                  className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                  className="lp-op"
                   onClick={() => setEditingId(editingId === row.id ? null : row.id)}
                 >
                   {editingId === row.id ? "Close" : "Edit"}
                 </button>
                 <button
                   type="button"
-                  className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                  className="lp-op"
                   onClick={() => patch.mutate({ id: row.id, action: "poll-now" })}
                 >
                   Poll now
                 </button>
                 <button
                   type="button"
-                  className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                  className="lp-op"
                   onClick={() =>
                     patch.mutate({
                       id: row.id,
@@ -209,7 +200,7 @@ export function Connections() {
                 </button>
                 <button
                   type="button"
-                  className="rounded border border-red-200 px-2 py-1 text-red-600 hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950"
+                  className="lp-op del"
                   onClick={() => {
                     if (confirm(`Delete ${row.displayName ?? row.service}? Items are kept.`)) {
                       remove.mutate(row.id);
@@ -230,9 +221,9 @@ export function Connections() {
                 }}
               />
             )}
-          </li>
+          </div>
         ))}
-      </ul>
+      </div>
     </section>
   );
 }
@@ -287,7 +278,7 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
   });
 
   return (
-    <div className="space-y-3 border-b border-zinc-100 bg-zinc-50 px-5 py-4 dark:border-zinc-800 dark:bg-zinc-950/50">
+    <div className="space-y-3 border-b border-[color:var(--lp-line)] bg-[color:var(--lp-bg)] px-4 py-4">
       <div className="flex flex-wrap gap-2">
         {services.map((s) => (
           <button
@@ -300,11 +291,7 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
               setError(null);
             }}
             title={s.connectable ? "" : "Not configured on this instance"}
-            className={`rounded-full border px-3 py-1 text-sm disabled:opacity-40 ${
-              service === s.service
-                ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                : "border-zinc-300 dark:border-zinc-700"
-            }`}
+            className={`lp-chip disabled:opacity-40 ${service === s.service ? "solid" : ""}`}
           >
             {s.displayName}
           </button>
@@ -398,12 +385,8 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
               </label>
             </div>
           )}
-          {error && <p className="text-sm text-red-500">{error}</p>}
-          <button
-            type="submit"
-            disabled={add.isPending}
-            className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-          >
+          {error && <p className="text-sm text-[color:var(--lp-danger)]">{error}</p>}
+          <button type="submit" disabled={add.isPending} className="lp-btn sm">
             Add connection
           </button>
         </form>
@@ -476,7 +459,7 @@ function EditConnection({
 
   return (
     <form
-      className="mt-3 space-y-2 rounded-md bg-zinc-50 p-3 dark:bg-zinc-950/50"
+      className="mt-3 space-y-2 rounded-lg bg-[color:var(--lp-bg)] p-3"
       onSubmit={(e) => {
         e.preventDefault();
         setError(null);
@@ -559,12 +542,8 @@ function EditConnection({
           </label>
         </div>
       )}
-      {error && <p className="text-sm text-red-500">{error}</p>}
-      <button
-        type="submit"
-        disabled={save.isPending}
-        className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-      >
+      {error && <p className="text-sm text-[color:var(--lp-danger)]">{error}</p>}
+      <button type="submit" disabled={save.isPending} className="lp-btn sm">
         Save
       </button>
     </form>

@@ -9,8 +9,7 @@ const STATE_STYLES: Record<string, string> = {
   unfollowing: "bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
 };
 
-const inputClass =
-  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950";
+const inputClass = "lp-input";
 
 interface ResolvedActor {
   actorUri: string;
@@ -114,20 +113,14 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
   const Wrapper = embedded ? "div" : ("section" as const);
 
   return (
-    <Wrapper
-      className={
-        embedded
-          ? ""
-          : "rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-      }
-    >
+    <Wrapper className={embedded ? "" : "lp-panel"}>
       {!embedded && (
-        <header className="border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
-          <h2 className="font-medium">Following</h2>
+        <header className="lp-panel-head">
+          <b className="lp-title">Following</b>
         </header>
       )}
 
-      <div className="space-y-3 border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
+      <div className="space-y-3 border-b border-[color:var(--lp-line)] px-4 py-4">
         <form
           className="flex gap-2"
           onSubmit={(e) => {
@@ -143,18 +136,14 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
             onChange={(e) => setQuery(e.target.value)}
             required
           />
-          <button
-            type="submit"
-            disabled={resolve.isPending}
-            className="shrink-0 rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-          >
+          <button type="submit" disabled={resolve.isPending} className="lp-btn sm shrink-0">
             {resolve.isPending ? "Looking up…" : "Look up"}
           </button>
         </form>
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        {error && <p className="text-sm text-[color:var(--lp-danger)]">{error}</p>}
 
         {feedPreview && (
-          <div className="flex items-start gap-3 rounded-md bg-zinc-50 p-3 dark:bg-zinc-950/50">
+          <div className="flex items-start gap-3 rounded-lg bg-[color:var(--lp-bg)] p-3">
             <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-orange-100 text-lg dark:bg-orange-900/40">
               📡
             </div>
@@ -162,24 +151,24 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
               <p className="font-medium">
                 {feedPreview.title ?? new URL(feedPreview.url).hostname}
               </p>
-              <p className="truncate text-xs text-zinc-500">
+              <p className="truncate text-xs text-[color:var(--lp-muted)]">
                 RSS feed ·{" "}
                 <a className="underline" href={feedPreview.url} target="_blank" rel="noreferrer">
                   {feedPreview.url}
                 </a>
               </p>
-              <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+              <p className="mt-1 text-xs text-[color:var(--lp-muted)]">
                 New posts will appear in your private Reader.
               </p>
             </div>
             {already ? (
-              <span className="text-xs text-zinc-500">already following</span>
+              <span className="text-xs text-[color:var(--lp-muted)]">already following</span>
             ) : (
               <button
                 type="button"
                 disabled={followFeed.isPending}
                 onClick={() => followFeed.mutate(feedPreview)}
-                className="shrink-0 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                className="lp-btn sm shrink-0"
               >
                 {followFeed.isPending ? "Following…" : "Follow"}
               </button>
@@ -188,13 +177,13 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
         )}
 
         {preview && (
-          <div className="flex items-start gap-3 rounded-md bg-zinc-50 p-3 dark:bg-zinc-950/50">
+          <div className="flex items-start gap-3 rounded-lg bg-[color:var(--lp-bg)] p-3">
             {preview.avatarUrl && (
               <img src={preview.avatarUrl} alt="" className="h-12 w-12 rounded-full" />
             )}
             <div className="min-w-0 flex-1">
               <p className="font-medium">{preview.name ?? preview.handle}</p>
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-[color:var(--lp-muted)]">
                 {preview.handle}{" "}
                 <a className="underline" href={preview.url} target="_blank" rel="noreferrer">
                   view profile
@@ -202,20 +191,20 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
               </p>
               {preview.summaryHtml && (
                 <div
-                  className="mt-1 text-xs text-zinc-600 dark:text-zinc-400"
+                  className="mt-1 text-xs text-[color:var(--lp-muted)]"
                   // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized server-side
                   dangerouslySetInnerHTML={{ __html: preview.summaryHtml }}
                 />
               )}
             </div>
             {already ? (
-              <span className="text-xs text-zinc-500">already {already}</span>
+              <span className="text-xs text-[color:var(--lp-muted)]">already {already}</span>
             ) : (
               <button
                 type="button"
                 disabled={follow.isPending}
                 onClick={() => follow.mutate(preview.actorUri)}
-                className="shrink-0 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                className="lp-btn sm shrink-0"
               >
                 Follow
               </button>
@@ -225,13 +214,13 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
       </div>
 
       {rows.length === 0 && !followingQuery.isLoading && (
-        <p className="px-5 py-6 text-center text-sm text-zinc-400">
+        <p className="px-4 py-6 text-center lp-label">
           Not following anyone yet — look up a fediverse handle above.
         </p>
       )}
-      <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+      <div className="lp-divide">
         {rows.map((row) => (
-          <li key={row.id} className="flex items-center justify-between gap-3 px-5 py-3">
+          <div key={row.id} className="flex items-center justify-between gap-3 px-4 py-3">
             <div className="flex min-w-0 items-center gap-3">
               {row.avatarUrl ? (
                 <img src={row.avatarUrl} alt="" className="h-8 w-8 rounded-full" />
@@ -240,11 +229,13 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
                   📡
                 </div>
               ) : (
-                <div className="h-8 w-8 rounded-full bg-zinc-200 dark:bg-zinc-700" />
+                <div className="h-8 w-8 rounded-full bg-[color:var(--lp-panel2)]" />
               )}
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{row.name ?? row.handle}</p>
-                <p className="truncate text-xs text-zinc-500">{row.handle ?? row.actorUri}</p>
+                <p className="truncate text-xs text-[color:var(--lp-muted)]">
+                  {row.handle ?? row.actorUri}
+                </p>
               </div>
               {row.kind === "rss" ? (
                 <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
@@ -258,19 +249,15 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
                 </span>
               )}
             </div>
-            <div className="flex shrink-0 gap-2 text-xs">
+            <div className="lp-ops">
               {row.kind === "ap" && (row.state === "pending" || row.state === "rejected") && (
-                <button
-                  type="button"
-                  className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-                  onClick={() => retry.mutate(row.id)}
-                >
+                <button type="button" className="lp-op" onClick={() => retry.mutate(row.id)}>
                   Retry
                 </button>
               )}
               <button
                 type="button"
-                className="rounded border border-red-200 px-2 py-1 text-red-600 hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950"
+                className="lp-op del"
                 onClick={() => {
                   if (confirm(`Unfollow ${row.name ?? row.handle}?`)) unfollow.mutate(row.id);
                 }}
@@ -278,9 +265,9 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
                 Unfollow
               </button>
             </div>
-          </li>
+          </div>
         ))}
-      </ul>
+      </div>
     </Wrapper>
   );
 }

@@ -37,8 +37,8 @@ export function InstancePicker({ onPicked }: { onPicked: () => void }) {
   return (
     <div className="mx-auto mt-16 max-w-sm space-y-4 px-4">
       <div className="text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">LifePress</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <div className="lp-brand justify-center text-2xl">LifePress</div>
+        <p className="mt-2 text-sm text-[color:var(--lp-muted)]">
           Your activity stream across the internet. Which instance is yours?
         </p>
       </div>
@@ -50,7 +50,7 @@ export function InstancePicker({ onPicked }: { onPicked: () => void }) {
         }}
       >
         <input
-          className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2.5 text-base dark:border-zinc-700 dark:bg-zinc-950"
+          className="lp-input"
           placeholder="lifepress.me"
           value={value}
           onChange={(e) => setValue(e.target.value)}
@@ -58,12 +58,8 @@ export function InstancePicker({ onPicked }: { onPicked: () => void }) {
           autoCorrect="off"
           inputMode="url"
         />
-        {error && <p className="text-sm text-red-500">{error}</p>}
-        <button
-          type="submit"
-          disabled={checking}
-          className="w-full rounded-md bg-zinc-900 px-3 py-2.5 text-base font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-        >
+        {error && <p className="text-sm text-[color:var(--lp-danger)]">{error}</p>}
+        <button type="submit" disabled={checking} className="lp-btn w-full">
           {checking ? "Checking…" : "Continue"}
         </button>
       </form>

@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type ComponentType, useEffect, useState } from "react";
 import { api, authClient } from "./api.ts";
 import { Connections } from "./Connections.tsx";
 import { InstancePicker } from "./InstancePicker.tsx";
 import { Items } from "./Items.tsx";
+import { Bell, Home, Pen, Plus, Rss, Search as SearchIcon, Sliders } from "./icons.tsx";
 import { Login } from "./Login.tsx";
 import { Notifications } from "./Notifications.tsx";
 import { getInstanceUrl, isNative, isStandalone, setToken } from "./native.ts";
@@ -13,11 +14,16 @@ import { Settings } from "./Settings.tsx";
 
 type Tab = "home" | "notifications" | "posts" | "connections" | "settings" | "search";
 
-const TABS: Array<{ id: Tab; label: string; short: string }> = [
-  { id: "home", label: "Home", short: "Home" },
-  { id: "notifications", label: "Alerts", short: "Alerts" },
-  { id: "posts", label: "Posts", short: "Posts" },
-  { id: "connections", label: "Connections", short: "Sources" },
+const TABS: Array<{
+  id: Tab;
+  label: string;
+  short: string;
+  Icon: ComponentType<{ size?: number }>;
+}> = [
+  { id: "home", label: "Home", short: "Home", Icon: Home },
+  { id: "notifications", label: "Alerts", short: "Alerts", Icon: Bell },
+  { id: "posts", label: "Posts", short: "Posts", Icon: Pen },
+  { id: "connections", label: "Connections", short: "Sources", Icon: Rss },
 ];
 
 const VALID_TABS = new Set<string>([
@@ -89,49 +95,60 @@ export function App() {
   const badge = (id: Tab): number =>
     id === "home" ? (unread.data ?? 0) : id === "notifications" ? (alerts.data ?? 0) : 0;
 
+  // Bottom-bar FAB → jump home and open the composer via the existing
+  // pending-share mechanism (Reader opens the composer when this key is set).
+  const openComposer = () => {
+    sessionStorage.setItem("lifepress.pendingShare", "{}");
+    setTab("home");
+    window.dispatchEvent(new Event("lifepress:share"));
+  };
+
   if (!instanceReady) {
     return (
-      <div className="min-h-screen bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+      <div className="lp-app">
         <InstancePicker onPicked={() => setInstanceReady(true)} />
       </div>
     );
   }
 
   if (session.isLoading) {
-    return <div className="grid min-h-screen place-items-center text-zinc-400">Loading…</div>;
+    return (
+      <div className="lp-app grid min-h-screen place-items-center text-[color:var(--lp-muted)]">
+        Loading…
+      </div>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="lp-app">
       <div
-        className={`mx-auto max-w-3xl px-4 ${standalone ? "pt-[max(1.5rem,env(safe-area-inset-top))]" : "py-10"} ${
-          session.data ? "pb-24 sm:pb-10" : "pb-10"
+        className={`lp-wrap px-5 ${standalone ? "pt-[max(1.25rem,env(safe-area-inset-top))]" : ""} ${
+          session.data ? "pb-24 sm:pb-16" : "pb-16"
         }`}
       >
-        <header className="mb-6 flex items-center justify-between">
-          <h1 className="text-xl font-semibold tracking-tight">
-            LifePress <span className="hidden font-normal text-zinc-400 sm:inline">dashboard</span>
-          </h1>
+        <header className="lp-topbar">
+          <div className="lp-brand">LifePress</div>
           {session.data && (
-            <div className="flex items-center gap-4 text-sm">
+            <div className="lp-topright">
               <button
                 type="button"
                 aria-label="Search"
-                className={`${tab === "search" ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-500"} hover:text-zinc-900 dark:hover:text-zinc-100`}
+                className="lp-iconbtn"
                 onClick={() => setTab("search")}
               >
-                Search
+                <SearchIcon />
               </button>
               <button
                 type="button"
-                className={`${tab === "settings" ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-500"} hover:text-zinc-900 dark:hover:text-zinc-100`}
+                aria-label="Settings"
+                className="lp-iconbtn"
                 onClick={() => setTab("settings")}
               >
-                Settings
+                <Sliders />
               </button>
               <button
                 type="button"
-                className="text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+                className="lp-signout"
                 onClick={async () => {
                   await authClient.signOut();
                   setToken(null);
@@ -140,6 +157,7 @@ export function App() {
               >
                 Sign out
               </button>
+              <span className="lp-me">ME</span>
             </div>
           )}
         </header>
@@ -147,24 +165,16 @@ export function App() {
         {session.data ? (
           <>
             {/* Top segmented tabs: desktop/tablet only */}
-            <nav className="mb-6 hidden gap-1 rounded-lg bg-zinc-200/60 p-1 sm:flex dark:bg-zinc-800/60">
+            <nav className="lp-tabs">
               {TABS.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`flex-1 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium ${
-                    tab === t.id
-                      ? "bg-white shadow-sm dark:bg-zinc-900"
-                      : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                  }`}
+                  className={`lp-tab ${tab === t.id ? "on" : ""}`}
                 >
-                  {t.label}
-                  {badge(t.id) > 0 && (
-                    <span className="ml-1.5 rounded-full bg-sky-500 px-1.5 py-0.5 text-xs text-white">
-                      {badge(t.id)}
-                    </span>
-                  )}
+                  {t.short}
+                  {badge(t.id) > 0 && <span className="lp-badge">{badge(t.id)}</span>}
                 </button>
               ))}
             </nav>
@@ -176,39 +186,27 @@ export function App() {
             {tab === "settings" && <Settings />}
             {tab === "search" && <Search />}
 
-            {/* Bottom tab bar: phones (app-feel; safe-area padded) */}
-            <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden dark:border-zinc-800 dark:bg-zinc-900/95">
-              <div className="mx-auto flex max-w-3xl">
+            {/* Bottom tab bar + FAB: phones (app-feel; safe-area padded) */}
+            <nav className="lp-tabbar">
+              <div className="lp-tabbar-inner">
                 {TABS.map((t) => (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => setTab(t.id)}
-                    className={`relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium ${
-                      tab === t.id
-                        ? "text-zinc-900 dark:text-zinc-100"
-                        : "text-zinc-500 dark:text-zinc-400"
-                    }`}
+                    className={`lp-tb ${tab === t.id ? "on" : ""}`}
                   >
-                    <span aria-hidden className="text-base leading-none">
-                      {t.id === "home"
-                        ? "⌂"
-                        : t.id === "notifications"
-                          ? "♡"
-                          : t.id === "posts"
-                            ? "✎"
-                            : "⇄"}
-                    </span>
-                    {t.short}
-                    {badge(t.id) > 0 && (
-                      <span className="absolute top-1 right-1/2 translate-x-4 rounded-full bg-sky-500 px-1 text-[10px] leading-4 text-white">
-                        {badge(t.id)}
-                      </span>
-                    )}
+                    <t.Icon size={21} />
+                    <span>{t.short}</span>
+                    {badge(t.id) > 0 && <span className="lp-tbdg">{badge(t.id)}</span>}
                   </button>
                 ))}
               </div>
             </nav>
+            <button type="button" aria-label="Compose" className="lp-fab" onClick={openComposer}>
+              <Plus size={22} />
+            </button>
+            {standalone && <div className="lp-homeind" />}
           </>
         ) : (
           <Login onAuthed={() => session.refetch()} />

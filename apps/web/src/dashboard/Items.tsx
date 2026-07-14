@@ -17,30 +17,32 @@ export function Items() {
   const rows = (itemsQuery.data?.items ?? []).filter((i) => !i.deletedAt);
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <header className="border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
-        <h2 className="font-medium">Recent items</h2>
+    <section className="lp-panel">
+      <header className="lp-panel-head">
+        <b className="lp-title">Recent items</b>
+        <span className="lp-label">Timeline shows public items only</span>
       </header>
-      {rows.length === 0 && (
-        <p className="px-5 py-8 text-center text-sm text-zinc-400">No items yet.</p>
-      )}
-      <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+      {rows.length === 0 && <p className="lp-panel-body text-center lp-label">No items yet.</p>}
+      <div className="lp-divide">
         {rows.map((item) => (
-          <li key={item.id} className="flex items-center justify-between gap-4 px-5 py-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm">
-                {item.title ?? `(${item.verb} via ${item.service})`}
-              </p>
-              <p className="text-xs text-zinc-500">
+          <div key={item.id} className={`lp-itemrow ${item.visibility !== "public" ? "dim" : ""}`}>
+            <div className="lp-min">
+              <p className="lp-t">{item.title ?? `(${item.verb} via ${item.service})`}</p>
+              <p className="lp-m">
                 {item.service} · {new Date(item.publishedAt).toISOString().slice(0, 10)}
                 {item.visibility !== "public" && " · hidden"}
-                {item.federatedAt && " · federated ✓"}
+                {item.federatedAt && (
+                  <>
+                    {" · federated "}
+                    <span className="ok">✓</span>
+                  </>
+                )}
               </p>
             </div>
-            <div className="flex shrink-0 gap-2 text-xs">
+            <div className="lp-ops">
               <button
                 type="button"
-                className="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                className="lp-op"
                 onClick={() =>
                   patch.mutate({
                     id: item.id,
@@ -52,7 +54,7 @@ export function Items() {
               </button>
               <button
                 type="button"
-                className="rounded border border-red-200 px-2 py-1 text-red-600 hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950"
+                className="lp-op del"
                 onClick={() => {
                   if (confirm("Delete this item? Followers will receive a retraction.")) {
                     patch.mutate({ id: item.id, action: "delete" });
@@ -62,9 +64,9 @@ export function Items() {
                 Delete
               </button>
             </div>
-          </li>
+          </div>
         ))}
-      </ul>
+      </div>
     </section>
   );
 }

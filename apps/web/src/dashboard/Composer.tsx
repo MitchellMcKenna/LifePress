@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, apiFetch } from "./api.ts";
+import { Image as ImageIcon } from "./icons.tsx";
 import { consumePendingShare, isNative, pickPhoto } from "./native.ts";
 
 type Kind = "note" | "link" | "photo";
@@ -82,24 +83,17 @@ export function Composer() {
     onError: (err) => setError(err.message),
   });
 
-  const input =
-    "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950";
-
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <header className="flex items-center gap-3 border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
-        <h2 className="font-medium">Compose</h2>
-        <div className="flex gap-1">
+    <section className="lp-panel">
+      <header className="lp-panel-head" style={{ justifyContent: "flex-start" }}>
+        <b className="lp-title">Compose</b>
+        <div className="flex gap-1.5">
           {(["note", "link", "photo"] as const).map((k) => (
             <button
               key={k}
               type="button"
               onClick={() => setKind(k)}
-              className={`rounded-full border px-3 py-0.5 text-xs ${
-                kind === k
-                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                  : "border-zinc-300 dark:border-zinc-700"
-              }`}
+              className={`lp-chip ${kind === k ? "solid" : ""}`}
             >
               {k}
             </button>
@@ -107,7 +101,7 @@ export function Composer() {
         </div>
       </header>
       <form
-        className="space-y-3 px-5 py-4"
+        className="lp-panel-body space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
           setError(null);
@@ -117,7 +111,7 @@ export function Composer() {
       >
         {kind === "link" && (
           <input
-            className={input}
+            className="lp-input"
             type="url"
             placeholder="https://…"
             value={url}
@@ -130,7 +124,7 @@ export function Composer() {
             {isNative() ? (
               <button
                 type="button"
-                className="rounded-md border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-700"
+                className="lp-btn line"
                 onClick={async () => {
                   const picked = await pickPhoto();
                   if (picked) setFile(picked);
@@ -142,13 +136,13 @@ export function Composer() {
               <input
                 type="file"
                 accept="image/*"
-                className="block text-sm"
+                className="block text-sm text-[color:var(--lp-muted)]"
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                 required
               />
             )}
             <input
-              className={input}
+              className="lp-input"
               placeholder="Alt text (describe the photo)"
               value={alt}
               onChange={(e) => setAlt(e.target.value)}
@@ -156,7 +150,7 @@ export function Composer() {
           </>
         )}
         <textarea
-          className={`${input} min-h-24`}
+          className="lp-textarea"
           placeholder={
             kind === "note"
               ? "What's happening? (markdown ok, #tags work)"
@@ -166,24 +160,40 @@ export function Composer() {
           onChange={(e) => setText(e.target.value)}
           required={kind === "note"}
         />
-        {publishTargets.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
-            <span>Also post to:</span>
-            {publishTargets.map((t) => (
-              <label key={t.id} className="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={!!crosspostTo[t.id]}
-                  onChange={(e) => setCrosspostTo((v) => ({ ...v, [t.id]: e.target.checked }))}
-                />
-                {t.displayName ?? t.service}
-              </label>
-            ))}
-          </div>
-        )}
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        <div className="lp-compose-actions">
+          <button
+            type="button"
+            className="lp-iconbtn"
+            title="Attach photo"
+            onClick={() => setKind("photo")}
+          >
+            <ImageIcon />
+          </button>
+          {publishTargets.length > 0 && (
+            <>
+              <span className="lp-vdiv" />
+              <span className="lp-label">Also post to</span>
+              {publishTargets.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setCrosspostTo((v) => ({ ...v, [t.id]: !v[t.id] }))}
+                  className={`lp-chip ${crosspostTo[t.id] ? "on" : ""}`}
+                >
+                  {t.displayName ?? t.service}
+                </button>
+              ))}
+            </>
+          )}
+          <span className="lp-spacer" />
+          <span className="lp-count">{text.length}</span>
+          <button type="submit" disabled={post.isPending} className="lp-btn">
+            {post.isPending ? "Posting…" : "Publish"}
+          </button>
+        </div>
+        {error && <p className="text-sm text-[color:var(--lp-danger)]">{error}</p>}
         {posted && (
-          <p className="text-sm text-emerald-600">
+          <p className="text-sm text-[color:var(--lp-volt-text)]">
             Posted!{" "}
             <a className="underline" href={`/@me/items/${posted}`} target="_blank" rel="noreferrer">
               View
@@ -191,13 +201,6 @@ export function Composer() {
             — delivering to followers.
           </p>
         )}
-        <button
-          type="submit"
-          disabled={post.isPending}
-          className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-        >
-          {post.isPending ? "Posting…" : "Post"}
-        </button>
       </form>
     </section>
   );

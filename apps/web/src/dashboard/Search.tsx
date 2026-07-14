@@ -13,9 +13,6 @@ interface Hit {
   publishedAt: string;
 }
 
-const inputClass =
-  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2.5 text-base dark:border-zinc-700 dark:bg-zinc-950";
-
 export function Search() {
   const [raw, setRaw] = useState("");
   const [q, setQ] = useState("");
@@ -39,28 +36,24 @@ export function Search() {
   const results = search.data ?? [];
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="space-y-3 border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
+    <section className="lp-panel">
+      <div className="lp-panel-body space-y-3 border-b border-[color:var(--lp-line)]">
         <input
           // biome-ignore lint/a11y/noAutofocus: search is the sole purpose of this view
           autoFocus
-          className={inputClass}
+          className="lp-input"
           placeholder="Search your reader and posts…"
           value={raw}
           onChange={(e) => setRaw(e.target.value)}
           autoCapitalize="none"
         />
-        <div className="flex gap-1 text-xs">
+        <div className="flex flex-wrap gap-1.5">
           {(["all", "reader", "posts"] as const).map((s) => (
             <button
               key={s}
               type="button"
               onClick={() => setScope(s)}
-              className={`rounded-full border px-3 py-1 ${
-                scope === s
-                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                  : "border-zinc-300 dark:border-zinc-700"
-              }`}
+              className={`lp-chip ${scope === s ? "on" : ""}`}
             >
               {s === "all" ? "Everything" : s === "reader" ? "Reader" : "My posts"}
             </button>
@@ -69,23 +62,23 @@ export function Search() {
       </div>
 
       {q.length >= 2 && results.length === 0 && !search.isFetching && (
-        <p className="px-5 py-10 text-center text-sm text-zinc-400">No matches for “{q}”.</p>
+        <p className="lp-panel-body text-center lp-label">No matches for “{q}”.</p>
       )}
       {q.length < 2 && (
-        <p className="px-5 py-10 text-center text-sm text-zinc-400">
+        <p className="lp-panel-body text-center lp-label">
           Type to search everything you've read and posted.
         </p>
       )}
 
-      <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+      <div className="lp-divide">
         {results.map((hit) => (
-          <li key={`${hit.kind}-${hit.id}`} className="px-5 py-3">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <div key={`${hit.kind}-${hit.id}`} className="px-4 py-3">
+            <div className="flex items-center gap-2 text-xs text-[color:var(--lp-muted)]">
               <span
-                className={`rounded-full px-1.5 py-0.5 ${
+                className={`rounded-full px-2 py-0.5 ${
                   hit.kind === "post"
                     ? "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300"
-                    : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800"
+                    : "bg-[color:var(--lp-panel2)] text-[color:var(--lp-muted)]"
                 }`}
               >
                 {hit.kind === "post" ? "your post" : (hit.source ?? "reader")}
@@ -105,9 +98,9 @@ export function Search() {
                 </>
               )}
             </p>
-          </li>
+          </div>
         ))}
-      </ul>
+      </div>
     </section>
   );
 }

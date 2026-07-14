@@ -36,19 +36,16 @@ export function Login({ onAuthed }: { onAuthed: () => void }) {
     }
   }
 
-  const input =
-    "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900";
-
   return (
-    <div className="mx-auto max-w-sm rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <h2 className="mb-4 text-lg font-medium">
+    <div className="lp-panel mx-auto max-w-sm p-6">
+      <h2 className="mb-4 text-lg font-semibold">
         {mode === "setup" ? "Set up your LifePress" : "Sign in"}
       </h2>
       <form onSubmit={submit} className="space-y-3">
         {mode === "setup" && (
           <>
             <input
-              className={input}
+              className="lp-input"
               placeholder="username (your @handle)"
               value={username}
               onChange={(e) => setUsername(e.target.value.toLowerCase())}
@@ -56,7 +53,7 @@ export function Login({ onAuthed }: { onAuthed: () => void }) {
               required
             />
             <input
-              className={input}
+              className="lp-input"
               placeholder="display name"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -64,7 +61,7 @@ export function Login({ onAuthed }: { onAuthed: () => void }) {
           </>
         )}
         <input
-          className={input}
+          className="lp-input"
           type="email"
           placeholder="email"
           value={email}
@@ -72,7 +69,7 @@ export function Login({ onAuthed }: { onAuthed: () => void }) {
           required
         />
         <input
-          className={input}
+          className="lp-input"
           type="password"
           placeholder="password"
           value={password}
@@ -80,18 +77,14 @@ export function Login({ onAuthed }: { onAuthed: () => void }) {
           minLength={8}
           required
         />
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-        >
+        {error && <p className="text-sm text-[color:var(--lp-danger)]">{error}</p>}
+        <button type="submit" disabled={busy} className="lp-btn w-full">
           {busy ? "…" : mode === "setup" ? "Create account" : "Sign in"}
         </button>
       </form>
       <button
         type="button"
-        className="mt-4 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+        className="lp-ghost mt-4"
         onClick={() => setMode(mode === "setup" ? "signin" : "setup")}
       >
         {mode === "setup" ? "Have an account? Sign in" : "First run? Set up your instance"}
