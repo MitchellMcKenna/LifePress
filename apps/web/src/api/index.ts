@@ -3,7 +3,7 @@
  */
 import type { Federation } from "@fedify/fedify";
 import { zValidator } from "@hono/zod-validator";
-import { listConnectors } from "@lifepress/connectors";
+import { buildOpml, listConnectors, parseOpmlFeeds } from "@lifepress/connectors";
 import type { Config, JobQueue, TokenBroker } from "@lifepress/core";
 import {
   createSafeFetch,
@@ -514,6 +514,121 @@ export function createApi(
         .returning({ id: connections.id });
       if (deleted.length === 0) return c.json({ error: "not found" }, 404);
       return c.json({ ok: true });
+    })
+
+    // --- OPML import: bulk-add RSS feeds exported from another reader ---
+    .post(
+      "/connections/import-opml",
+      zValidator(
+        "json",
+        z.object({
+          /** Raw OPML file contents */
+          opml: z.string().min(1).max(5_000_000),
+          /** Where imported feeds land — 'reader' (private inbox) by default */
+          destination: z.enum(["timeline", "reader"]).default("reader"),
+        }),
+      ),
+      async (c) => {
+        const { opml, destination } = c.req.valid("json");
+        let feeds: ReturnType<typeof parseOpmlFeeds>;
+        try {
+          feeds = parseOpmlFeeds(opml);
+        } catch {
+          return c.json({ error: "could not parse that OPML file" }, 400);
+        }
+        if (feeds.length === 0) return c.json({ error: "no feeds found in that file" }, 400);
+
+        const userId = c.get("userId");
+        const [me] = await db
+          .select({ settings: users.settings })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1);
+        const entitlements = getEntitlements(me?.settings);
+
+        // Dedup against feeds this user already has (any destination)
+        const existing = await db
+          .select({ config: connections.config })
+          .from(connections)
+          .where(and(eq(connections.userId, userId), eq(connections.service, "rss")));
+        const haveUrls = new Set(
+          existing
+            .map((r) => String((r.config as Record<string, unknown>).feed_url ?? ""))
+            .filter(Boolean),
+        );
+        const [countRow] = await db
+          .select({ value: count() })
+          .from(connections)
+          .where(eq(connections.userId, userId));
+        let budget = entitlements.maxConnections - (countRow?.value ?? 0);
+
+        let skipped = 0;
+        let limited = 0;
+        const rows: (typeof connections.$inferInsert)[] = [];
+        for (const feed of feeds) {
+          if (haveUrls.has(feed.xmlUrl)) {
+            skipped++;
+            continue;
+          }
+          if (budget <= 0) {
+            limited++;
+            continue;
+          }
+          haveUrls.add(feed.xmlUrl);
+          budget--;
+          rows.push({
+            userId,
+            service: "rss",
+            displayName: feed.title ?? new URL(feed.xmlUrl).hostname.replace(/^(www|feeds?)\./, ""),
+            config: { feed_url: feed.xmlUrl },
+            destination,
+            flows: [destination],
+            status: "active",
+            nextPollAt: new Date(),
+          });
+        }
+        if (rows.length > 0) await db.insert(connections).values(rows);
+        return c.json({
+          imported: rows.length,
+          skipped,
+          limited,
+          total: feeds.length,
+          limitReached: limited > 0,
+        });
+      },
+    )
+
+    // --- OPML export: hand your RSS feeds back out (no lock-in) ---
+    .get("/connections/export-opml", async (c) => {
+      const rows = await db
+        .select({
+          displayName: connections.displayName,
+          config: connections.config,
+          destination: connections.destination,
+        })
+        .from(connections)
+        .where(and(eq(connections.userId, c.get("userId")), eq(connections.service, "rss")))
+        .orderBy(desc(connections.createdAt));
+      const feeds = rows.flatMap((r) => {
+        const feedUrl = String((r.config as Record<string, unknown>).feed_url ?? "");
+        if (!feedUrl) return [];
+        return [
+          {
+            title: r.displayName ?? null,
+            xmlUrl: feedUrl,
+            htmlUrl: null,
+            category: r.destination === "reader" ? "Reader" : "Timeline",
+          },
+        ];
+      });
+      const xml = buildOpml(feeds, {
+        title: "LifePress subscriptions",
+        dateCreated: new Date(),
+      });
+      return c.body(xml, 200, {
+        "content-type": "text/x-opml; charset=utf-8",
+        "content-disposition": 'attachment; filename="lifepress-subscriptions.opml"',
+      });
     })
 
     // --- items moderation ---

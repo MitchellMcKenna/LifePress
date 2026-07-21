@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api } from "./api.ts";
+import { api, apiFetch } from "./api.ts";
 
 const STATE_STYLES: Record<string, string> = {
   accepted: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300",
@@ -37,6 +37,7 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
   );
   const [already, setAlready] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importResult, setImportResult] = useState<string | null>(null);
 
   const resolve = useMutation({
     mutationFn: async () => {
@@ -99,6 +100,48 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
     onError: (err) => setError(err.message),
   });
 
+  const importOpml = useMutation({
+    mutationFn: async (file: File) => {
+      const opml = await file.text();
+      const res = await api.connections["import-opml"].$post({
+        json: { opml, destination: "reader" },
+      });
+      if (!res.ok) {
+        throw new Error(((await res.json()) as { error?: string }).error ?? "import failed");
+      }
+      return res.json() as Promise<{ imported: number; skipped: number; limited: number }>;
+    },
+    onSuccess: (r) => {
+      const bits = [`Imported ${r.imported} feed${r.imported === 1 ? "" : "s"}`];
+      if (r.skipped) bits.push(`${r.skipped} already added`);
+      if (r.limited) bits.push(`${r.limited} skipped (plan limit)`);
+      setImportResult(bits.join(" · "));
+      setError(null);
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ["connections"] });
+      queryClient.invalidateQueries({ queryKey: ["reader"] });
+    },
+    onError: (err) => {
+      setImportResult(null);
+      setError(err.message);
+    },
+  });
+
+  const exportOpml = async () => {
+    const res = await apiFetch("/api/v1/connections/export-opml");
+    if (!res.ok) {
+      setError("export failed");
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "lifepress-subscriptions.opml";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const retry = useMutation({
     mutationFn: async (id: string) => api.following[":id"].retry.$post({ param: { id } }),
     onSettled: invalidate,
@@ -141,6 +184,29 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
           </button>
         </form>
         {error && <p className="text-sm text-[color:var(--lp-danger)]">{error}</p>}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="lp-btn sm shrink-0 cursor-pointer">
+            {importOpml.isPending ? "Importing…" : "Import OPML"}
+            <input
+              type="file"
+              accept=".opml,.xml,text/xml,application/xml,text/x-opml"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) importOpml.mutate(file);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <button type="button" className="lp-btn sm shrink-0" onClick={exportOpml}>
+            Export OPML
+          </button>
+          <span className="text-xs text-[color:var(--lp-muted)]">
+            Move feeds in or out of Feedly, feeder.co, or any RSS reader.
+          </span>
+        </div>
+        {importResult && <p className="text-sm text-[color:var(--lp-muted)]">{importResult}</p>}
 
         {feedPreview && (
           <div className="flex items-start gap-3 rounded-lg bg-[color:var(--lp-bg)] p-3">
