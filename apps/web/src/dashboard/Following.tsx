@@ -188,9 +188,12 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
         <div className="flex flex-wrap items-center gap-2">
           <label className="lp-btn sm shrink-0 cursor-pointer">
             {importOpml.isPending ? "Importing…" : "Import OPML"}
+            {/* No `accept` filter: iOS's Files picker grays out .opml files
+                because their UTI isn't public.xml, so an accept list of
+                .opml/.xml/text-xml disables the very file we want. We validate
+                the contents on import instead (bad files get a clean error). */}
             <input
               type="file"
-              accept=".opml,.xml,text/xml,application/xml,text/x-opml"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
