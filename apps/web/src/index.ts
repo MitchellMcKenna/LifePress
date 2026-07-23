@@ -58,19 +58,21 @@ const app = new Hono();
 // Federation first: claims AP/WebFinger requests, falls through for HTML.
 app.use(fedifyMiddleware<FedContextData, Context>(fed, () => null));
 
+// CORS for the native app shell (bundled SPA at capacitor://localhost) and
+// local dev builds. Bearer-token auth, so no credentialed CORS needed. Covers
+// both the instance-check (/healthz, hit by the native InstancePicker before
+// any /api call) and all data/auth routes (/api/*).
+const nativeCors = cors({
+  origin: ["capacitor://localhost", "http://localhost", "http://localhost:5173"],
+  allowHeaders: ["Content-Type", "Authorization"],
+  exposeHeaders: ["set-auth-token"],
+  allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+});
+
+app.use("/healthz", nativeCors);
 app.get("/healthz", (c) => c.json({ ok: true }));
 
-// CORS for the native app shell (bundled SPA at capacitor://localhost) and
-// local dev builds. Bearer-token auth, so no credentialed CORS needed.
-app.use(
-  "/api/*",
-  cors({
-    origin: ["capacitor://localhost", "http://localhost", "http://localhost:5173"],
-    allowHeaders: ["Content-Type", "Authorization"],
-    exposeHeaders: ["set-auth-token"],
-    allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-  }),
-);
+app.use("/api/*", nativeCors);
 
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
