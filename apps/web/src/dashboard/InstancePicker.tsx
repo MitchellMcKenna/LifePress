@@ -5,7 +5,7 @@ import { normalizeInstanceInput, setInstanceUrl } from "./native.ts";
  * Native-shell first screen: which LifePress instance is yours?
  * (Mastodon-client pattern; web/PWA never sees this — it's same-origin.)
  */
-export function InstancePicker({ onPicked }: { onPicked: () => void }) {
+export function InstancePicker() {
   const [value, setValue] = useState("lifepress.me");
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +22,9 @@ export function InstancePicker({ onPicked }: { onPicked: () => void }) {
       const res = await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(8000) });
       if (!res.ok) throw new Error(`instance replied HTTP ${res.status}`);
       setInstanceUrl(url);
-      onPicked();
+      // Reload so api.ts rebuilds its API + auth clients bound to this instance
+      // (they're module singletons captured at first import).
+      window.location.reload();
     } catch (err) {
       setError(
         err instanceof Error && err.name !== "TimeoutError"

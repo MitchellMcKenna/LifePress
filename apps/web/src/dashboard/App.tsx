@@ -61,7 +61,9 @@ function useTabState(): [Tab, (t: Tab) => void] {
 
 export function App() {
   const [tab, setTab] = useTabState();
-  const [instanceReady, setInstanceReady] = useState(() => !isNative() || !!getInstanceUrl());
+  // Native: gated on a chosen instance. InstancePicker reloads after saving one,
+  // so this is derived (no setter) — the reload re-reads it as true.
+  const instanceReady = !isNative() || !!getInstanceUrl();
   const standalone = isStandalone();
 
   const session = useQuery({
@@ -106,7 +108,7 @@ export function App() {
   if (!instanceReady) {
     return (
       <div className="lp-app">
-        <InstancePicker onPicked={() => setInstanceReady(true)} />
+        <InstancePicker />
       </div>
     );
   }

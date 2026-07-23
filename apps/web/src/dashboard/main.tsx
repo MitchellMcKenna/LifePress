@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App.tsx";
 import { initNativeState, setupPushTapRouting, setupShareIntake } from "./native.ts";
 import "./styles.css";
 
@@ -9,22 +8,47 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 10_000 } },
 });
 
-// Native shell: hydrate instance/token from durable storage before render,
-// and arm notification-tap routing before anything can race it
-await initNativeState();
-setupPushTapRouting();
-setupShareIntake();
-
-const root = document.getElementById("root");
-if (root) {
-  createRoot(root).render(
-    <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <App />
-      </QueryClientProvider>
-    </StrictMode>,
-  );
+/** Last-resort: paint a boot failure to the screen instead of a blank webview. */
+function showBootError(err: unknown): void {
+  const root = document.getElementById("root");
+  if (!root) return;
+  const msg = err instanceof Error ? (err.stack ?? err.message) : String(err);
+  root.innerHTML = `<pre style="margin:0;padding:16px;font:12px/1.5 ui-monospace,monospace;color:#b00020;white-space:pre-wrap;word-break:break-word">LifePress failed to start:\n\n${msg}</pre>`;
 }
+window.addEventListener("error", (e) => showBootError(e.error ?? e.message));
+window.addEventListener("unhandledrejection", (e) => showBootError(e.reason));
+
+// Native shell: hydrate instance/token from durable storage before render, and
+// arm notification-tap routing before anything can race it. initNativeState is
+// best-effort — a Preferences hiccup must not blank the whole app (it just
+// means we fall back to the localStorage mirror), so it's caught, not awaited
+// at module top level.
+async function boot(): Promise<void> {
+  try {
+    await initNativeState();
+  } catch (err) {
+    console.error("[boot] initNativeState failed; using localStorage mirror", err);
+  }
+  setupPushTapRouting();
+  setupShareIntake();
+
+  // Import the app graph AFTER native state is hydrated so api.ts binds its
+  // clients to the real instance URL — and so any import-time throw lands in
+  // this try/catch → showBootError instead of a silent blank webview.
+  const { App } = await import("./App.tsx");
+  const root = document.getElementById("root");
+  if (root) {
+    createRoot(root).render(
+      <StrictMode>
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+  }
+}
+
+boot().catch(showBootError);
 
 // PWA: register the service worker (prod builds only — dev server has no /app/sw.js)
 if (import.meta.env.PROD && !import.meta.env.VITE_NATIVE && "serviceWorker" in navigator) {

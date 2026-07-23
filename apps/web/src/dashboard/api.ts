@@ -1,7 +1,7 @@
 import { createAuthClient } from "better-auth/react";
 import { hc } from "hono/client";
 import type { Api } from "../api/index.ts";
-import { getInstanceUrl, getToken, setToken } from "./native.ts";
+import { getInstanceUrl, getToken, isNative, setToken } from "./native.ts";
 
 /**
  * Web/PWA: instanceUrl "" → same-origin requests with cookie sessions
@@ -30,8 +30,16 @@ export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   });
 }
 
+// better-auth rejects any base that isn't http(s). On web, omitting baseURL
+// lets it use the (valid) page origin. On native the origin is
+// capacitor://localhost, which throws at construction — so before an instance
+// is picked, hand it a placeholder https base. No auth request fires until the
+// user selects an instance (which reloads and rebinds this client), so the
+// placeholder is never actually contacted.
+const authBaseURL = instanceUrl || (isNative() ? "https://lifepress.me" : "");
+
 export const authClient = createAuthClient({
-  ...(instanceUrl ? { baseURL: instanceUrl } : {}),
+  ...(authBaseURL ? { baseURL: authBaseURL } : {}),
   fetchOptions: {
     ...(instanceUrl
       ? {
