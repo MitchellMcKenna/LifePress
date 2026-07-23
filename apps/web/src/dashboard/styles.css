@@ -134,8 +134,15 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
+html,
+body {
+  /* Never let a stray wide child (feed embeds, long URLs, code blocks) make
+     the page scroll sideways and push the header/chips/cards off-screen. */
+  overflow-x: hidden;
+}
 .lp-app {
   min-height: 100vh;
+  overflow-x: clip;
   background: var(--lp-bg);
   color: var(--lp-fg);
 }
@@ -818,8 +825,22 @@ a {
 }
 .reader-content {
   overflow-wrap: break-word;
+  word-break: break-word;
 }
 .reader-content blockquote {
   border-left: 3px solid var(--lp-line);
   padding-left: 0.75rem;
+}
+/* Wide feed content (embeds, media, long URLs) must never widen the page —
+   clamp it, and let code/tables scroll inside the card instead. */
+.reader-content :is(iframe, video, img, svg) {
+  max-width: 100%;
+}
+.reader-content :is(pre, table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.reader-content pre {
+  white-space: pre-wrap;
 }
