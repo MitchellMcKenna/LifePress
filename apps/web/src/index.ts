@@ -67,6 +67,11 @@ const nativeCors = cors({
   allowHeaders: ["Content-Type", "Authorization"],
   exposeHeaders: ["set-auth-token"],
   allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+  // better-auth's client fetches with credentials:"include"; a credentialed
+  // cross-origin request (the native shell at capacitor://localhost) needs
+  // Allow-Credentials:true or WKWebView blocks it ("Load failed" on login).
+  // Valid because the origin above is specific, never "*".
+  credentials: true,
 });
 
 app.use("/healthz", nativeCors);
