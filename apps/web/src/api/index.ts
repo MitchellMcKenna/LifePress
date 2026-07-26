@@ -23,7 +23,7 @@ import {
   users,
 } from "@lifepress/db";
 import { type FedContextData, resolveActor } from "@lifepress/federation";
-import { and, count, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Auth } from "../auth.ts";
@@ -432,6 +432,8 @@ export function createApi(
           destination: z.enum(["timeline", "reader"]).optional(),
           /** Social connectors: enabled flows (checkboxes). Supersedes destination. */
           flows: z.array(z.enum(["timeline", "reader"])).optional(),
+          /** Per-feed opt-in: notify when this connection ingests a new item */
+          notifyOnNew: z.boolean().optional(),
         }),
       ),
       async (c) => {
@@ -456,6 +458,7 @@ export function createApi(
           patch.status = "active";
         }
         if (body.displayName !== undefined) patch.displayName = body.displayName;
+        if (body.notifyOnNew !== undefined) patch.notifyOnNew = body.notifyOnNew;
 
         // Merge config edits (feed is derived per-flow by the poll job, never stored)
         let nextConfig = { ...(row.config as Record<string, unknown>) };
@@ -515,6 +518,25 @@ export function createApi(
       if (deleted.length === 0) return c.json({ error: "not found" }, 404);
       return c.json({ ok: true });
     })
+
+    // Bulk notify toggle: flip notifyOnNew across every reader connection
+    .post(
+      "/connections/notify-all",
+      zValidator("json", z.object({ enabled: z.boolean() })),
+      async (c) => {
+        const updated = await db
+          .update(connections)
+          .set({ notifyOnNew: c.req.valid("json").enabled, updatedAt: new Date() })
+          .where(
+            and(
+              eq(connections.userId, c.get("userId")),
+              eq(connections.destination, "reader"),
+            ),
+          )
+          .returning({ id: connections.id });
+        return c.json({ ok: true, updated: updated.length });
+      },
+    )
 
     // --- OPML import: bulk-add RSS feeds exported from another reader ---
     .post(
@@ -863,12 +885,13 @@ export function createApi(
           displayName: connections.displayName,
           config: connections.config,
           status: connections.status,
+          notifyOnNew: connections.notifyOnNew,
           createdAt: connections.createdAt,
         })
         .from(connections)
         .where(and(eq(connections.userId, c.get("userId")), eq(connections.destination, "reader")));
       const merged = [
-        ...rows.map((r) => ({ ...r, kind: "ap" as const })),
+        ...rows.map((r) => ({ ...r, kind: "ap" as const, notifyOnNew: false })),
         ...feeds.map((f) => {
           const feedUrl = String((f.config as Record<string, unknown>).feed_url ?? "");
           let host = feedUrl;
@@ -886,6 +909,7 @@ export function createApi(
             acceptedAt: f.createdAt,
             createdAt: f.createdAt,
             kind: "rss" as const,
+            notifyOnNew: f.notifyOnNew,
           };
         }),
       ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -1099,6 +1123,43 @@ export function createApi(
         .set({ readAt: new Date() })
         .where(and(eq(inboxItems.userId, c.get("userId")), isNull(inboxItems.readAt)));
       return c.json({ ok: true });
+    })
+
+    // Background-fetch poll: new items since ?since= from notify-enabled feeds.
+    // Returns server `now` so the runner's next cursor is clock-skew-proof.
+    .get("/reader/notify-check", async (c) => {
+      const userId = c.get("userId");
+      const now = new Date();
+      const sinceRaw = c.req.query("since");
+      const since = sinceRaw ? new Date(sinceRaw) : null;
+      if (!since || Number.isNaN(since.getTime())) {
+        // First run: nothing to report, just seed the cursor
+        return c.json({ count: 0, latest: null, now: now.toISOString() });
+      }
+      const rows = await db
+        .select({
+          title: inboxItems.title,
+          authorName: inboxItems.authorName,
+          receivedAt: inboxItems.receivedAt,
+        })
+        .from(inboxItems)
+        .innerJoin(connections, eq(inboxItems.connectionId, connections.id))
+        .where(
+          and(
+            eq(inboxItems.userId, userId),
+            eq(connections.notifyOnNew, true),
+            gt(inboxItems.receivedAt, since),
+            isNull(inboxItems.deletedAt),
+          ),
+        )
+        .orderBy(desc(inboxItems.receivedAt))
+        .limit(50);
+      const newest = rows[0];
+      return c.json({
+        count: rows.length,
+        latest: newest ? { title: newest.title, author: newest.authorName } : null,
+        now: now.toISOString(),
+      });
     })
 
     // --- Reader interactions: like/boost/reply via the item's source network ---

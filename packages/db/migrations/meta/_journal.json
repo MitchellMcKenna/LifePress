@@ -64,6 +64,13 @@
       "when": 1783306852267,
       "tag": "0008_search_fts",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1785051482178,
+      "tag": "0009_special_iron_fist",
+      "breakpoints": true
     }
   ]
 }

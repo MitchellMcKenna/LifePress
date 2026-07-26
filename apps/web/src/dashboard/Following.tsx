@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, apiFetch } from "./api.ts";
+import { ensureNotifyPermission } from "./native.ts";
 
 const STATE_STYLES: Record<string, string> = {
   accepted: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300",
@@ -151,7 +152,28 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
     onSettled: invalidate,
   });
 
+  // Per-feed push opt-in (rss rows carry the connection id as "rss_<uuid>")
+  const toggleNotify = useMutation({
+    mutationFn: async ({ id, on }: { id: string; on: boolean }) => {
+      if (on) ensureNotifyPermission(); // no-op on web; iOS needs a user gesture
+      return api.connections[":id"].$patch({
+        param: { id: id.replace(/^rss_/, "") },
+        json: { notifyOnNew: on },
+      });
+    },
+    onSettled: invalidate,
+  });
+  const notifyAll = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (enabled) ensureNotifyPermission();
+      return api.connections["notify-all"].$post({ json: { enabled } });
+    },
+    onSettled: invalidate,
+  });
+
   const rows = followingQuery.data?.following ?? [];
+  const rssRows = rows.filter((r) => r.kind === "rss");
+  const allNotify = rssRows.length > 0 && rssRows.every((r) => r.notifyOnNew);
 
   const Wrapper = embedded ? "div" : ("section" as const);
 
@@ -282,6 +304,22 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
         )}
       </div>
 
+      {rssRows.length > 0 && (
+        <div className="flex items-center justify-between gap-3 border-b border-[color:var(--lp-line)] px-4 py-2">
+          <span className="text-xs text-[color:var(--lp-muted)]">
+            🔔 = notify when a feed pulls in new entries
+          </span>
+          <button
+            type="button"
+            className="lp-op"
+            disabled={notifyAll.isPending}
+            onClick={() => notifyAll.mutate(!allNotify)}
+          >
+            {allNotify ? "Mute all feeds" : "Notify on all feeds"}
+          </button>
+        </div>
+      )}
+
       {rows.length === 0 && !followingQuery.isLoading && (
         <p className="px-4 py-6 text-center lp-label">
           Not following anyone yet — look up a fediverse handle above.
@@ -319,6 +357,18 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
               )}
             </div>
             <div className="lp-ops">
+              {row.kind === "rss" && (
+                <button
+                  type="button"
+                  className="lp-op"
+                  title={row.notifyOnNew ? "Notifying on new entries" : "Notify on new entries"}
+                  aria-pressed={row.notifyOnNew}
+                  disabled={toggleNotify.isPending}
+                  onClick={() => toggleNotify.mutate({ id: row.id, on: !row.notifyOnNew })}
+                >
+                  {row.notifyOnNew ? "🔔" : "🔕"}
+                </button>
+              )}
               {row.kind === "ap" && (row.state === "pending" || row.state === "rejected") && (
                 <button type="button" className="lp-op" onClick={() => retry.mutate(row.id)}>
                   Retry

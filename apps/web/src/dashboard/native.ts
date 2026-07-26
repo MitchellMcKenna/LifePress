@@ -47,6 +47,45 @@ function persist(key: string, value: string | null): void {
     import("@capacitor/preferences").then(({ Preferences }) =>
       value ? Preferences.set({ key, value }) : Preferences.remove({ key }),
     );
+    // keep the background runner's private KV in sync (it can't read
+    // Preferences/localStorage from its own JS context)
+    syncNotifyRunnerAuth();
+  }
+}
+
+/** Background Runner label — must match capacitor.config.ts + Info.plist. */
+const RUNNER_LABEL = "me.lifepress.app.check";
+
+/**
+ * Mirror instance/token into the Background Runner's CapacitorKV store so
+ * readerCheck can call the instance while the app is closed. Fire-and-forget;
+ * failures (web build, runner not installed) are non-fatal.
+ */
+export function syncNotifyRunnerAuth(): void {
+  if (!isNative()) return;
+  import("@capacitor/background-runner")
+    .then(({ BackgroundRunner }) =>
+      BackgroundRunner.dispatchEvent({
+        label: RUNNER_LABEL,
+        event: "syncAuth",
+        details: { instance: getInstanceUrl(), token: getToken() ?? "" },
+      }),
+    )
+    .catch(() => {});
+}
+
+/**
+ * Ask for notification permission (user-initiated — same iOS rule as push).
+ * Local notifications only; works on free dev accounts, no APNs involved.
+ */
+export async function ensureNotifyPermission(): Promise<boolean> {
+  if (!isNative()) return false;
+  try {
+    const { BackgroundRunner } = await import("@capacitor/background-runner");
+    const res = await BackgroundRunner.requestPermissions({ apis: ["notifications"] });
+    return res.notifications === "granted";
+  } catch {
+    return false;
   }
 }
 
@@ -128,11 +167,22 @@ export async function enablePush(
   const { PushNotifications } = await import("@capacitor/push-notifications");
   const perm = await PushNotifications.requestPermissions();
   if (perm.receive !== "granted") return false;
-  await PushNotifications.addListener("registration", (token) => {
-    registerToken(token.value).catch(() => {});
+  // Resolve on the real outcome: free dev accounts can't sign the
+  // aps-environment entitlement, so registration fails (registrationError)
+  // and callers can fall back instead of reporting push as enabled.
+  const outcome = new Promise<boolean>((resolve) => {
+    PushNotifications.addListener("registration", (token) => {
+      registerToken(token.value).catch(() => {});
+      resolve(true);
+    });
+    PushNotifications.addListener("registrationError", (err) => {
+      console.warn("[push] APNs registration failed (no paid account / entitlement?)", err);
+      resolve(false);
+    });
+    setTimeout(() => resolve(false), 10_000);
   });
   await PushNotifications.register();
-  return true;
+  return outcome;
 }
 
 /**

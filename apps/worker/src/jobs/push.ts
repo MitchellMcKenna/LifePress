@@ -30,7 +30,7 @@ export async function sendPush(
   const badge = unread?.value ?? 0;
   if (badge === 0) return;
 
-  const res = await fetchImpl(`${config.PUBLIC_URL ? "" : ""}${config.PUSH_RELAY_URL}/push`, {
+  const res = await fetchImpl(`${config.PUSH_RELAY_URL}/push`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({

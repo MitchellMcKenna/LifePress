@@ -1,7 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { initNativeState, setupPushTapRouting, setupShareIntake } from "./native.ts";
+import {
+  initNativeState,
+  setupPushTapRouting,
+  setupShareIntake,
+  syncNotifyRunnerAuth,
+} from "./native.ts";
 import "./styles.css";
 
 const queryClient = new QueryClient({
@@ -31,6 +36,7 @@ async function boot(): Promise<void> {
   }
   setupPushTapRouting();
   setupShareIntake();
+  syncNotifyRunnerAuth(); // background reader-check needs instance/token in its own KV
 
   // Import the app graph AFTER native state is hydrated so api.ts binds its
   // clients to the real instance URL — and so any import-time throw lands in

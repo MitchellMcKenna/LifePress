@@ -3,6 +3,8 @@ PODS:
     - CapacitorCordova
   - CapacitorApp (7.1.2):
     - Capacitor
+  - CapacitorBackgroundRunner (3.0.0):
+    - Capacitor
   - CapacitorCamera (7.0.5):
     - Capacitor
   - CapacitorCordova (7.6.7)
@@ -18,6 +20,7 @@ PODS:
 DEPENDENCIES:
   - "Capacitor (from `../../node_modules/.pnpm/@capacitor+ios@7.6.7_@capacitor+core@7.6.7/node_modules/@capacitor/ios`)"
   - "CapacitorApp (from `../../node_modules/.pnpm/@capacitor+app@7.1.2_@capacitor+core@7.6.7/node_modules/@capacitor/app`)"
+  - "CapacitorBackgroundRunner (from `../../node_modules/.pnpm/@capacitor+background-runner@3.0.0_@capacitor+core@7.6.7/node_modules/@capacitor/background-runner`)"
   - "CapacitorCamera (from `../../node_modules/.pnpm/@capacitor+camera@7.0.5_@capacitor+core@7.6.7/node_modules/@capacitor/camera`)"
   - "CapacitorCordova (from `../../node_modules/.pnpm/@capacitor+ios@7.6.7_@capacitor+core@7.6.7/node_modules/@capacitor/ios`)"
   - "CapacitorHaptics (from `../../node_modules/.pnpm/@capacitor+haptics@7.0.5_@capacitor+core@7.6.7/node_modules/@capacitor/haptics`)"
@@ -30,6 +33,8 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/.pnpm/@capacitor+ios@7.6.7_@capacitor+core@7.6.7/node_modules/@capacitor/ios"
   CapacitorApp:
     :path: "../../node_modules/.pnpm/@capacitor+app@7.1.2_@capacitor+core@7.6.7/node_modules/@capacitor/app"
+  CapacitorBackgroundRunner:
+    :path: "../../node_modules/.pnpm/@capacitor+background-runner@3.0.0_@capacitor+core@7.6.7/node_modules/@capacitor/background-runner"
   CapacitorCamera:
     :path: "../../node_modules/.pnpm/@capacitor+camera@7.0.5_@capacitor+core@7.6.7/node_modules/@capacitor/camera"
   CapacitorCordova:
@@ -46,6 +51,7 @@ EXTERNAL SOURCES:
 SPEC CHECKSUMS:
   Capacitor: 8ef25ba872436d2c5ac2a4791f7255529bdcd93b
   CapacitorApp: f01a913211780e0718dae9750442c3e23f96e106
+  CapacitorBackgroundRunner: 42d96bda7db8add43a59330179c2931987ffbfd5
   CapacitorCamera: 9e952270be355797f769aa835bb7643a96c871fe
   CapacitorCordova: 139e2ed3d91c54b5aeae7941135c9f9aefc6da1d
   CapacitorHaptics: 1b145fa83c622e5383a3bac04ea81e2514f0b0f5
@@ -53,6 +59,6 @@ SPEC CHECKSUMS:
   CapacitorPushNotifications: 0527809a9619ed775439d5ab2c2d996122b48319
   CapacitorShare: 25f7fc5dd0e4edbde5d6801c6de5d14a8b450a41
 
-PODFILE CHECKSUM: c09ef6719b0479775be21bd716e5a1928cbd9f4e
+PODFILE CHECKSUM: 017363582eaf6d0a7ff2e4596f0c4b69ab8d3753
 
 COCOAPODS: 1.16.2

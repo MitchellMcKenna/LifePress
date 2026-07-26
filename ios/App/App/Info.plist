@@ -54,6 +54,15 @@
 			</array>
 		</dict>
 	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>me.lifepress.app.check</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to attach to your post.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

@@ -30,6 +30,25 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # APNs push relay — the one container that holds Apple credentials.
+  # Requires a paid Apple Developer account (.p8 key in ./apns/AuthKey.p8)
+  # plus APNS_KEY_ID / APNS_TEAM_ID in .env. Off by default; enable with:
+  #   docker compose --profile push up -d
+  # and set PUSH_RELAY_URL=http://relay:3100 in .env. See docs/push-setup.md.
+  relay:
+    image: lifepress/lifepress:2
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    command: ["pnpm", "--filter", "@lifepress/relay", "exec", "tsx", "src/index.ts"]
+    profiles: ["push"]
+    env_file: .env
+    environment:
+      APNS_KEY_PATH: /apns/AuthKey.p8
+    volumes:
+      - ./apns:/apns:ro
+    restart: unless-stopped
+
   db:
     image: postgres:17-alpine
     environment:

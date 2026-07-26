@@ -20,6 +20,18 @@ const config: CapacitorConfig = {
   plugins: {
     // Shared suite so the Share Extension can hand the app a pending share
     Preferences: { group: "group.me.lifepress.app" },
+    // Free-account notification path: iOS periodically wakes the runner
+    // (best-effort; interval is a floor, not a schedule) to poll for new
+    // reader items and fire a local notification. Label must match
+    // BGTaskSchedulerPermittedIdentifiers in Info.plist.
+    BackgroundRunner: {
+      label: "me.lifepress.app.check",
+      src: "runners/reader-check.js",
+      event: "readerCheck",
+      repeat: true,
+      interval: 15,
+      autoStart: true,
+    },
   },
   ...(devUrl ? { server: { url: devUrl, cleartext: true } } : {}),
 };

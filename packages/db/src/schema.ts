@@ -84,6 +84,8 @@ export const connections = pgTable(
     scopes: text("scopes").array(),
     /** Where polled items go: 'timeline' (public) | 'reader' (private inbox) */
     destination: text("destination").notNull().default("timeline"),
+    /** Per-feed opt-in: push/notify when this connection ingests a new item */
+    notifyOnNew: boolean("notify_on_new").notNull().default(false),
     /**
      * Enabled ingest flows (supersedes `destination` when set). Social
      * connectors can run BOTH: ["timeline","reader"] mirrors your posts to the

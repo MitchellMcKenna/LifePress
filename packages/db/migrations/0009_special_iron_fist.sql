@@ -1,0 +1,1 @@
+ALTER TABLE "connections" ADD COLUMN "notify_on_new" boolean DEFAULT false NOT NULL;

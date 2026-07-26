@@ -68,6 +68,7 @@ export async function pollConnection(
   const now = new Date();
   try {
     let createdCount = 0;
+    let readerCreated = 0;
     let singleResult: PollResult | null = null;
     let mergedConfigPatch: Record<string, unknown> | null = null;
     let minIntervalS: number | undefined;
@@ -115,7 +116,10 @@ export async function pollConnection(
               service: row.service,
               authorName: row.displayName,
             });
-            if (delivered.status === "created") createdCount++;
+            if (delivered.status === "created") {
+              createdCount++;
+              readerCreated++;
+            }
           } else {
             const published = await publishItem(db, processed, ingestCtx);
             if (published.status === "created") {
@@ -172,6 +176,17 @@ export async function pollConnection(
 
     if (createdCount > 0) {
       console.log(`[poll] ${row.service}:${row.id} ingested ${createdCount} new item(s)`);
+    }
+
+    // Per-feed opt-in push for new reader items. Debounced: the singleton key
+    // collapses bursts (multi-entry polls, several feeds in one scheduler tick)
+    // into one push per user per window.
+    if (readerCreated > 0 && row.notifyOnNew) {
+      await queue.send(
+        "send-reader-push",
+        { userId: row.userId },
+        { singletonKey: `reader-push-${row.userId}`, startAfter: 60 },
+      );
     }
   } catch (err) {
     const errorCount = (row.errorCount ?? 0) + 1;

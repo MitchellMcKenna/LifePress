@@ -12,6 +12,7 @@ import { type FollowJobData, sendFollow, sendUnfollow } from "./jobs/follow.ts";
 import { readerMaintenance } from "./jobs/maintenance.ts";
 import { type PollJobData, pollConnection } from "./jobs/poll.ts";
 import { type PushJobData, sendPush } from "./jobs/push.ts";
+import { type ReaderPushJobData, sendReaderPush } from "./jobs/reader-push.ts";
 import { schedulerTick } from "./jobs/scheduler.ts";
 
 const config = loadConfig();
@@ -53,7 +54,12 @@ async function main() {
   );
   await queue.work<FollowJobData>("send-follow", (data) => sendFollow(db, fed, config, data));
   await queue.work<FollowJobData>("send-unfollow", (data) => sendUnfollow(db, fed, config, data));
-  await queue.work<PushJobData>("send-push", (data) => sendPush(db, config, safeFetch, data));
+  // Plain fetch for the relay: PUSH_RELAY_URL is operator config (often an
+  // internal compose hostname), which the SSRF guard would wrongly block.
+  await queue.work<PushJobData>("send-push", (data) => sendPush(db, config, fetch, data));
+  await queue.work<ReaderPushJobData>("send-reader-push", (data) =>
+    sendReaderPush(db, config, fetch, data),
+  );
   console.log("[worker] polling scheduler + federation delivery active");
 
   // Fedify's message queue consumer: inbox processing + outbound delivery.
