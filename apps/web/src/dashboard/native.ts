@@ -113,7 +113,7 @@ export async function testReaderNotify(): Promise<string> {
       event: "readerCheck",
       details: {},
     });
-    return "test sent — you should see a notification now";
+    return "test sent — banner in ~5s (in-app works too; background the app to preview the lock screen)";
   } catch (err) {
     return `failed: ${err instanceof Error ? err.message : String(err)}`;
   }

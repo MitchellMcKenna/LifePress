@@ -26,7 +26,9 @@ addEventListener("testNotify", (resolve) => {
       body: "Notifications are working — background checks will look like this.",
       // Required by the iOS runner API (README omits it); past dates clamp
       // to now, but a strictly-future date avoids a zero-length trigger.
-      scheduleAt: new Date(Date.now() + 2000),
+      // 5 s so the tester can background the app to preview the lock-screen
+      // presentation — staying in-app shows a banner too (willPresent).
+      scheduleAt: new Date(Date.now() + 5000),
     },
   ]);
   resolve();
