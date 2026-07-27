@@ -24,6 +24,9 @@ addEventListener("testNotify", (resolve) => {
       id: 42422,
       title: "LifePress test",
       body: "Notifications are working — background checks will look like this.",
+      // Required by the iOS runner API (README omits it); past dates clamp
+      // to now, but a strictly-future date avoids a zero-length trigger.
+      scheduleAt: new Date(Date.now() + 2000),
     },
   ]);
   resolve();
@@ -56,6 +59,7 @@ addEventListener("readerCheck", async (resolve, reject) => {
           title:
             data.count === 1 ? "New item in your reader" : data.count + " new reader items",
           body: detail || "Open LifePress to read",
+          scheduleAt: new Date(Date.now() + 2000),
         },
       ]);
     }

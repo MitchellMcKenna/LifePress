@@ -20,10 +20,27 @@ function stripCrossorigin(): Plugin {
   };
 }
 
+/**
+ * Pin page zoom in the native shell. iOS auto-zooms WKWebView when an input
+ * with font-size < 16px is focused (ours are 14px) and doesn't reliably zoom
+ * back — the whole UI ends up scaled past the right screen edge. Native only:
+ * the web/PWA build keeps pinch-zoom for accessibility.
+ */
+function pinNativeViewport(): Plugin {
+  return {
+    name: "lifepress:pin-native-viewport",
+    transformIndexHtml: (html) =>
+      html.replace(
+        /<meta name="viewport"[^>]*>/,
+        '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />',
+      ),
+  };
+}
+
 export default defineConfig({
   root: "src/dashboard",
   base: native ? "./" : "/app/",
-  plugins: [react(), tailwindcss(), ...(native ? [stripCrossorigin()] : [])],
+  plugins: [react(), tailwindcss(), ...(native ? [stripCrossorigin(), pinNativeViewport()] : [])],
   define: {
     "import.meta.env.VITE_NATIVE": JSON.stringify(native ? "1" : ""),
   },
