@@ -89,6 +89,36 @@ export async function ensureNotifyPermission(): Promise<boolean> {
   }
 }
 
+/**
+ * Diagnostics for the background reader-check: re-sync auth, fire a test
+ * notification (proves permission + plumbing), then run a real readerCheck
+ * in the foreground (proves auth/endpoint/cursor). Returns a status string.
+ */
+export async function testReaderNotify(): Promise<string> {
+  if (!isNative()) return "native app only";
+  try {
+    const { BackgroundRunner } = await import("@capacitor/background-runner");
+    const perm = await BackgroundRunner.requestPermissions({ apis: ["notifications"] });
+    if (perm.notifications !== "granted") {
+      return "notifications not allowed — enable in Settings › LifePress › Notifications";
+    }
+    syncNotifyRunnerAuth();
+    await BackgroundRunner.dispatchEvent({
+      label: RUNNER_LABEL,
+      event: "testNotify",
+      details: {},
+    });
+    await BackgroundRunner.dispatchEvent({
+      label: RUNNER_LABEL,
+      event: "readerCheck",
+      details: {},
+    });
+    return "test sent — you should see a notification now";
+  } catch (err) {
+    return `failed: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
 /** "" = same-origin (web/PWA). Only native sets a real URL. */
 export function getInstanceUrl(): string {
   if (!isNative()) return "";

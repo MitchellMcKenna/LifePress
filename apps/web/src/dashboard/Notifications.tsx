@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api.ts";
-import { enablePush, isNative } from "./native.ts";
+import { enablePush, isNative, testReaderNotify } from "./native.ts";
 
 interface Notif {
   id: number;
@@ -38,6 +38,8 @@ export function Notifications() {
   const [pushState, setPushState] = useState<"idle" | "enabled" | "denied">(
     () => (localStorage.getItem("lifepress.push") as "enabled") ?? "idle",
   );
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<string | null>(null);
 
   async function onEnablePush() {
     const ok = await enablePush(async (deviceToken) => {
@@ -108,6 +110,26 @@ export function Notifications() {
               Enable notifications
             </button>
           )}
+        </div>
+      )}
+
+      {isNative() && (
+        <div className="flex items-center justify-between gap-3 border-b border-[color:var(--lp-line)] px-4 py-3 text-sm">
+          <p className="text-[color:var(--lp-muted)]">
+            {testResult ?? "Feed notifications run in the background — send a test to verify."}
+          </p>
+          <button
+            type="button"
+            className="lp-btn sm shrink-0"
+            disabled={testing}
+            onClick={async () => {
+              setTesting(true);
+              setTestResult(await testReaderNotify());
+              setTesting(false);
+            }}
+          >
+            {testing ? "Testing…" : "Test notifications"}
+          </button>
         </div>
       )}
 

@@ -25,6 +25,9 @@ import { eq } from "drizzle-orm";
 
 const BASE_INTERVAL_S = 900; // 15 min
 const MAX_INTERVAL_S = 14_400; // 4 h
+/** Feeds with notifyOnNew stay fresh: a 4 h decay would stack on top of
+ * iOS's own background-fetch latency and make notifications uselessly late. */
+const NOTIFY_MAX_INTERVAL_S = 1800; // 30 min
 const MAX_ERROR_INTERVAL_S = 86_400; // 24 h
 const ERROR_LIMIT = 5;
 
@@ -147,6 +150,8 @@ export async function pollConnection(
       createdCount > 0
         ? BASE_INTERVAL_S
         : Math.min(Math.round(currentInterval * 1.5), MAX_INTERVAL_S);
+    if (row.notifyOnNew) nextInterval = Math.min(nextInterval, NOTIFY_MAX_INTERVAL_S);
+    // Service-imposed minimum always wins (rate-limit protection)
     if (minIntervalS) nextInterval = Math.max(nextInterval, minIntervalS);
 
     await db

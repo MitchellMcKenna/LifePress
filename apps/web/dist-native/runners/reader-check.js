@@ -16,6 +16,19 @@ addEventListener("syncAuth", (resolve, _reject, args) => {
   resolve();
 });
 
+// Foreground diagnostics: proves permission + notification plumbing without
+// waiting on iOS's background-task scheduler.
+addEventListener("testNotify", (resolve) => {
+  CapacitorNotifications.schedule([
+    {
+      id: 42422,
+      title: "LifePress test",
+      body: "Notifications are working — background checks will look like this.",
+    },
+  ]);
+  resolve();
+});
+
 addEventListener("readerCheck", async (resolve, reject) => {
   try {
     const instance = (CapacitorKV.get("instance") || {}).value;
