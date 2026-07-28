@@ -58,12 +58,13 @@ const RUNNER_LABEL = "me.lifepress.app.check";
 
 /**
  * Mirror instance/token into the Background Runner's CapacitorKV store so
- * readerCheck can call the instance while the app is closed. Fire-and-forget;
- * failures (web build, runner not installed) are non-fatal.
+ * readerCheck can call the instance while the app is closed. Failures are
+ * non-fatal (web build, runner not installed) but logged — a silent sync
+ * failure here is exactly what made background checks no-op unseen.
  */
-export function syncNotifyRunnerAuth(): void {
-  if (!isNative()) return;
-  import("@capacitor/background-runner")
+export function syncNotifyRunnerAuth(): Promise<void> {
+  if (!isNative()) return Promise.resolve();
+  return import("@capacitor/background-runner")
     .then(({ BackgroundRunner }) =>
       BackgroundRunner.dispatchEvent({
         label: RUNNER_LABEL,
@@ -71,7 +72,15 @@ export function syncNotifyRunnerAuth(): void {
         details: { instance: getInstanceUrl(), token: getToken() ?? "" },
       }),
     )
-    .catch(() => {});
+    .then(() => {})
+    .catch((err) => console.warn("[notify] runner auth sync failed", err));
+}
+
+/** Foreground dispatchEvent promises can hang (plugin caveat) — cap the wait.
+ * The native side still executes the event even if the JS promise never
+ * settles, so a timeout here is "unconfirmed", not "failed". */
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | "timeout"> {
+  return Promise.race([p, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), ms))]);
 }
 
 /**
@@ -89,10 +98,21 @@ export async function ensureNotifyPermission(): Promise<boolean> {
   }
 }
 
+/** Shape of the diagnostics the runner's readerCheck resolves with. */
+interface ReaderCheckStatus {
+  ok: boolean;
+  kvAuthed: boolean;
+  authSource: "args" | "kv" | null;
+  count: number;
+  lastRunAt: string | null;
+  error: string | null;
+}
+
 /**
- * Diagnostics for the background reader-check: re-sync auth, fire a test
- * notification (proves permission + plumbing), then run a real readerCheck
- * in the foreground (proves auth/endpoint/cursor). Returns a status string.
+ * Diagnostics for the background reader-check: re-sync auth (awaited), fire
+ * a test notification (proves permission + plumbing), then run a real
+ * readerCheck with auth passed inline (proves endpoint + cursor even if the
+ * KV sync is broken — which the returned kvAuthed flag would expose).
  */
 export async function testReaderNotify(): Promise<string> {
   if (!isNative()) return "native app only";
@@ -102,18 +122,29 @@ export async function testReaderNotify(): Promise<string> {
     if (perm.notifications !== "granted") {
       return "notifications not allowed — enable in Settings › LifePress › Notifications";
     }
-    syncNotifyRunnerAuth();
-    await BackgroundRunner.dispatchEvent({
-      label: RUNNER_LABEL,
-      event: "testNotify",
-      details: {},
-    });
-    await BackgroundRunner.dispatchEvent({
-      label: RUNNER_LABEL,
-      event: "readerCheck",
-      details: {},
-    });
-    return "test sent — banner in ~5s (in-app works too; background the app to preview the lock screen)";
+    await withTimeout(syncNotifyRunnerAuth(), 3000);
+    await withTimeout(
+      BackgroundRunner.dispatchEvent({ label: RUNNER_LABEL, event: "testNotify", details: {} }),
+      5000,
+    );
+    const status = await withTimeout(
+      BackgroundRunner.dispatchEvent<ReaderCheckStatus>({
+        label: RUNNER_LABEL,
+        event: "readerCheck",
+        details: { instance: getInstanceUrl(), token: getToken() ?? "" },
+      }),
+      10_000,
+    );
+    if (status === "timeout") {
+      return "test sent (check dispatched, result unconfirmed) — banner in ~5s";
+    }
+    const bits = [
+      status.ok ? "check OK" : `check FAILED: ${status.error ?? "unknown"}`,
+      `${status.count} new`,
+      `bg auth ${status.kvAuthed ? "synced" : "MISSING"}`,
+      status.lastRunAt ? `last run ${status.lastRunAt.slice(0, 16)}Z` : "first recorded run",
+    ];
+    return `test sent — banner in ~5s · ${bits.join(" · ")}`;
   } catch (err) {
     return `failed: ${err instanceof Error ? err.message : String(err)}`;
   }

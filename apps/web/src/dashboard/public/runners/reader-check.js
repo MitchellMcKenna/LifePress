@@ -5,15 +5,21 @@
  * new reader items from notify-enabled feeds, firing a LOCAL notification.
  * This is the free-account path: no APNs, no push entitlement.
  *
- * State lives in CapacitorKV (a store private to this context) — the app
- * mirrors instance/token into it via the `syncAuth` event on boot and on
- * every auth change.
+ * State lives in CapacitorKV (UserDefaults-backed, private to this context).
+ * The app mirrors instance/token into it via `syncAuth` on boot and on every
+ * auth change. Foreground dispatches may also pass auth in the event args —
+ * that overrides KV (and sidesteps any sync race) but KV state is still
+ * reported for diagnostics.
  */
+
+function kv(key) {
+  return (CapacitorKV.get(key) || {}).value || "";
+}
 
 addEventListener("syncAuth", (resolve, _reject, args) => {
   if (args && args.instance !== undefined) CapacitorKV.set("instance", String(args.instance));
   if (args && args.token !== undefined) CapacitorKV.set("token", String(args.token));
-  resolve();
+  resolve({ ok: true });
 });
 
 // Foreground diagnostics: proves permission + notification plumbing without
@@ -31,27 +37,46 @@ addEventListener("testNotify", (resolve) => {
       scheduleAt: new Date(Date.now() + 5000),
     },
   ]);
-  resolve();
+  resolve({ ok: true });
 });
 
-addEventListener("readerCheck", async (resolve, reject) => {
+addEventListener("readerCheck", async (resolve, _reject, args) => {
+  // Diagnostics travel back on resolve — never reject, or the caller
+  // (and iOS) sees an opaque jsException instead of what went wrong.
+  const kvAuthed = !!(kv("instance") && kv("token"));
+  const status = {
+    ok: false,
+    kvAuthed,
+    authSource: null,
+    count: 0,
+    lastRunAt: kv("lastRunAt") || null,
+    error: null,
+  };
+  CapacitorKV.set("lastRunAt", new Date().toISOString());
   try {
-    const instance = (CapacitorKV.get("instance") || {}).value;
-    const token = (CapacitorKV.get("token") || {}).value;
+    const instance = (args && args.instance) || kv("instance");
+    const token = (args && args.token) || kv("token");
     if (!instance || !token) {
-      resolve(); // not signed in yet — nothing to check
+      status.error = "no auth in KV or args — signed in?";
+      resolve(status);
       return;
     }
-    const since = (CapacitorKV.get("since") || {}).value;
+    status.authSource = args && args.instance ? "args" : "kv";
+    const since = kv("since");
     const qs = since ? "?since=" + encodeURIComponent(since) : "";
     const res = await fetch(instance + "/api/v1/reader/notify-check" + qs, {
       headers: { Authorization: "Bearer " + token },
     });
-    if (!res.ok) throw new Error("notify-check HTTP " + res.status);
+    if (!res.ok) {
+      status.error = "notify-check HTTP " + res.status;
+      resolve(status);
+      return;
+    }
     const data = await res.json();
     // Server time as the next cursor: clock-skew-proof, and the first run
     // (no cursor) just seeds it without notifying.
     CapacitorKV.set("since", data.now);
+    status.count = data.count;
     if (data.count > 0) {
       const latest = data.latest || {};
       const detail = [latest.title, latest.author].filter(Boolean).join(" — ");
@@ -65,9 +90,10 @@ addEventListener("readerCheck", async (resolve, reject) => {
         },
       ]);
     }
-    resolve();
+    status.ok = true;
+    resolve(status);
   } catch (err) {
-    console.error("readerCheck failed: " + err);
-    reject(err);
+    status.error = String(err);
+    resolve(status);
   }
 });
