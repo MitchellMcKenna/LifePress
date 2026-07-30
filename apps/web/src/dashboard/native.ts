@@ -290,6 +290,38 @@ export async function setupShareIntake(): Promise<void> {
   await consume(); // app launched by the extension
 }
 
+/**
+ * Notification-tap routing for runner-scheduled notifications. The native
+ * delegate stashes {route, itemId?} in the App Group on tap; consume it on
+ * launch + every foreground, navigate to the route, and let the Reader
+ * focus the item via sessionStorage + event (share-intake pattern).
+ */
+export async function setupNotifTapIntake(): Promise<void> {
+  if (!isNative()) return;
+  const { App } = await import("@capacitor/app");
+  const consume = async () => {
+    const { Preferences } = await import("@capacitor/preferences");
+    const { value } = await Preferences.get({ key: "pendingNotifTap" });
+    if (!value) return;
+    await Preferences.remove({ key: "pendingNotifTap" });
+    try {
+      const tap = JSON.parse(value) as { route?: string; itemId?: number };
+      if (typeof tap.route !== "string" || !tap.route.startsWith("#/")) return;
+      if (tap.itemId != null) {
+        sessionStorage.setItem("lifepress.focusReaderItem", String(tap.itemId));
+      }
+      window.location.hash = tap.route;
+      window.dispatchEvent(new Event("lifepress:notiftap"));
+    } catch {
+      // malformed stash — drop it
+    }
+  };
+  App.addListener("appStateChange", ({ isActive }) => {
+    if (isActive) consume(); // tap while app was backgrounded/running
+  });
+  await consume(); // app cold-launched by the tap
+}
+
 export function consumePendingShare(): { text?: string; url?: string } | null {
   const raw = sessionStorage.getItem("lifepress.pendingShare");
   if (!raw) return null;

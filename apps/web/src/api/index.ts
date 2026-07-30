@@ -1138,6 +1138,7 @@ export function createApi(
       }
       const rows = await db
         .select({
+          id: inboxItems.id,
           title: inboxItems.title,
           authorName: inboxItems.authorName,
           receivedAt: inboxItems.receivedAt,
@@ -1157,7 +1158,7 @@ export function createApi(
       const newest = rows[0];
       return c.json({
         count: rows.length,
-        latest: newest ? { title: newest.title, author: newest.authorName } : null,
+        latest: newest ? { id: newest.id, title: newest.title, author: newest.authorName } : null,
         now: now.toISOString(),
       });
     })

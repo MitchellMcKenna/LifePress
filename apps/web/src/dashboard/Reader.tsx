@@ -159,6 +159,25 @@ export function Reader() {
     window.addEventListener("lifepress:share", open);
     return () => window.removeEventListener("lifepress:share", open);
   }, []);
+
+  // Notification tap: scroll to + flash the item the notification named.
+  // Re-runs when items load so a cold-launch tap waits for the feed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: items.length retriggers the lookup once the feed arrives
+  useEffect(() => {
+    const focus = () => {
+      const id = sessionStorage.getItem("lifepress.focusReaderItem");
+      if (!id) return;
+      const el = document.getElementById(`reader-item-${id}`);
+      if (!el) return; // feed not loaded yet — retried on next items change
+      sessionStorage.removeItem("lifepress.focusReaderItem");
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.add("flash");
+      setTimeout(() => el.classList.remove("flash"), 2600);
+    };
+    focus();
+    window.addEventListener("lifepress:notiftap", focus);
+    return () => window.removeEventListener("lifepress:notiftap", focus);
+  }, [items.length]);
   const followingList = useQuery({
     queryKey: ["following"],
     queryFn: async () => (await api.following.$get()).json(),
@@ -274,6 +293,7 @@ export function Reader() {
         return (
           <article
             key={item.id}
+            id={`reader-item-${item.id}`}
             className={`lp-card ${item.readAt ? "read" : ""}`}
             onClick={() => {
               if (!item.readAt) markRead.mutate({ id: item.id, action: "read" });

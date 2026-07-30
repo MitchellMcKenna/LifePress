@@ -47,6 +47,21 @@ class AppViewController: CAPBridgeViewController, UNUserNotificationCenterDelega
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        // Runner-scheduled notifications carry routing info in cap_extra.
+        // Stash it in the App Group (share-extension pattern) — the SPA
+        // consumes it on launch/foreground, covering both cold-start and
+        // already-running taps.
+        let userInfo = response.notification.request.content.userInfo
+        if let extra = userInfo["cap_extra"] as? [String: Any],
+           extra["route"] != nil {
+            var payload = extra
+            payload["at"] = Date().timeIntervalSince1970
+            if let data = try? JSONSerialization.data(withJSONObject: payload),
+               let json = String(data: data, encoding: .utf8) {
+                UserDefaults(suiteName: "group.me.lifepress.app")?
+                    .set(json, forKey: "pendingNotifTap")
+            }
+        }
         // Taps always forward: Capacitor's router fires the JS events and
         // no-ops safely for notifications it doesn't recognize.
         if let prev = capacitorNotificationDelegate,

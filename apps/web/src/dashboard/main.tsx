@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   initNativeState,
+  setupNotifTapIntake,
   setupPushTapRouting,
   setupShareIntake,
   syncNotifyRunnerAuth,
@@ -36,6 +37,7 @@ async function boot(): Promise<void> {
   }
   setupPushTapRouting();
   setupShareIntake();
+  setupNotifTapIntake();
   syncNotifyRunnerAuth(); // background reader-check needs instance/token in its own KV
 
   // Import the app graph AFTER native state is hydrated so api.ts binds its

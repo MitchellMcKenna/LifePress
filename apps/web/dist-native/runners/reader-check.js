@@ -87,6 +87,12 @@ addEventListener("readerCheck", async (resolve, _reject, args) => {
             data.count === 1 ? "New item in your reader" : data.count + " new reader items",
           body: detail || "Open LifePress to read",
           scheduleAt: new Date(Date.now() + 2000),
+          // Tap routing: AppViewController stashes this for the SPA (single
+          // new item → jump to it; burst → just land on the reader)
+          extra: {
+            route: "#/reader",
+            ...(data.count === 1 && latest.id ? { itemId: latest.id } : {}),
+          },
         },
       ]);
     }
