@@ -8,7 +8,9 @@ RUN corepack enable
 WORKDIR /app
 
 COPY . .
-RUN pnpm install --frozen-lockfile
+# .npmrc pins use-node-version for dev machines; in here it makes pnpm try to
+# download a glibc Node onto musl (ERR_PNPM_MUSL). The image's Node is the pin.
+RUN sed -i '/^use-node-version/d' .npmrc && pnpm install --frozen-lockfile
 
 # Build the dashboard SPA (served static by web at /app)
 RUN pnpm --filter @lifepress/web build:app

@@ -1158,6 +1158,9 @@ export function createApi(
       const newest = rows[0];
       return c.json({
         count: rows.length,
+        // Per-item list so the phone can schedule one notification per article.
+        items: rows.map((r) => ({ id: r.id, title: r.title, author: r.authorName })),
+        // Kept for older installed builds whose runner reads count/latest only.
         latest: newest ? { id: newest.id, title: newest.title, author: newest.authorName } : null,
         now: now.toISOString(),
       });
