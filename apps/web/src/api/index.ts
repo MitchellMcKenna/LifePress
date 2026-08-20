@@ -1166,6 +1166,46 @@ export function createApi(
       });
     })
 
+    // Single item, for the notification-tap deep link (the list is paginated
+    // by publishedAt, so a just-received old article may not be on page one).
+    // Registered after /reader/notify-check so :id can't shadow it.
+    .get("/reader/:id", async (c) => {
+      const id = Number(c.req.param("id"));
+      if (!Number.isInteger(id)) return c.json({ error: "bad id" }, 400);
+      const [item] = await db
+        .select({
+          id: inboxItems.id,
+          source: inboxItems.source,
+          objectType: inboxItems.objectType,
+          authorName: inboxItems.authorName,
+          authorHandle: inboxItems.authorHandle,
+          authorUrl: inboxItems.authorUrl,
+          authorAvatarUrl: inboxItems.authorAvatarUrl,
+          boostedBy: inboxItems.boostedBy,
+          interact: inboxItems.interact,
+          likedAt: inboxItems.likedAt,
+          boostedAt: inboxItems.boostedAt,
+          title: inboxItems.title,
+          summaryHtml: inboxItems.summaryHtml,
+          bodyHtml: inboxItems.bodyHtml,
+          url: inboxItems.url,
+          imageUrl: inboxItems.imageUrl,
+          publishedAt: inboxItems.publishedAt,
+          readAt: inboxItems.readAt,
+        })
+        .from(inboxItems)
+        .where(
+          and(
+            eq(inboxItems.id, id),
+            eq(inboxItems.userId, c.get("userId")),
+            isNull(inboxItems.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!item) return c.json({ error: "not found" }, 404);
+      return c.json({ item });
+    })
+
     // --- Reader interactions: like/boost/reply via the item's source network ---
     .post(
       "/reader/:id/interact",

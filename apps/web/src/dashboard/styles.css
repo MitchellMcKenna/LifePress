@@ -454,20 +454,6 @@ a {
 /* ============================================================
    Reader cards
    ============================================================ */
-.lp-card.flash {
-  animation: lp-flash 2.6s ease-out;
-}
-@keyframes lp-flash {
-  0%,
-  35% {
-    border-color: var(--lp-accent);
-    box-shadow: 0 0 0 1px var(--lp-accent);
-  }
-  100% {
-    border-color: var(--lp-line);
-    box-shadow: none;
-  }
-}
 .lp-card {
   position: relative;
   background: var(--lp-panel);

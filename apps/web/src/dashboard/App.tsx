@@ -9,6 +9,7 @@ import { Login } from "./Login.tsx";
 import { Notifications } from "./Notifications.tsx";
 import { getInstanceUrl, isNative, isStandalone, setToken } from "./native.ts";
 import { Reader } from "./Reader.tsx";
+import { ReaderItemPage } from "./ReaderItemPage.tsx";
 import { Search } from "./Search.tsx";
 import { Settings } from "./Settings.tsx";
 
@@ -35,16 +36,19 @@ const VALID_TABS = new Set<string>([
   "search",
 ]);
 
-function tabFromHash(): Tab {
+/** #/item/<id> is the notification deep link; everything else is a tab. */
+function parseHash(): { tab: Tab; itemId: number | null } {
   const h = window.location.hash.replace(/^#\/?/, "");
-  return (VALID_TABS.has(h) ? h : "home") as Tab;
+  const m = h.match(/^item\/(\d+)$/);
+  if (m) return { tab: "home", itemId: Number(m[1]) };
+  return { tab: (VALID_TABS.has(h) ? h : "home") as Tab, itemId: null };
 }
 
-/** Tab state backed by location.hash so back-swipe/deep links work. */
-function useTabState(): [Tab, (t: Tab) => void] {
-  const [tab, setTabState] = useState<Tab>(tabFromHash);
+/** Route state backed by location.hash so back-swipe/deep links work. */
+function useRouteState(): [Tab, number | null, (t: Tab) => void] {
+  const [route, setRoute] = useState(parseHash);
   useEffect(() => {
-    const onPop = () => setTabState(tabFromHash());
+    const onPop = () => setRoute(parseHash());
     window.addEventListener("popstate", onPop);
     window.addEventListener("hashchange", onPop);
     return () => {
@@ -53,14 +57,14 @@ function useTabState(): [Tab, (t: Tab) => void] {
     };
   }, []);
   const setTab = (t: Tab) => {
-    if (t !== tab) window.history.pushState(null, "", `#/${t}`);
-    setTabState(t);
+    if (t !== route.tab || route.itemId != null) window.history.pushState(null, "", `#/${t}`);
+    setRoute({ tab: t, itemId: null });
   };
-  return [tab, setTab];
+  return [route.tab, route.itemId, setTab];
 }
 
 export function App() {
-  const [tab, setTab] = useTabState();
+  const [tab, itemId, setTab] = useRouteState();
   // Native: gated on a chosen instance. InstancePicker reloads after saving one,
   // so this is derived (no setter) — the reload re-reads it as true.
   const instanceReady = !isNative() || !!getInstanceUrl();
@@ -181,7 +185,12 @@ export function App() {
               ))}
             </nav>
 
-            {tab === "home" && <Reader />}
+            {tab === "home" &&
+              (itemId != null ? (
+                <ReaderItemPage id={itemId} onBack={() => setTab("home")} />
+              ) : (
+                <Reader />
+              ))}
             {tab === "notifications" && <Notifications />}
             {tab === "posts" && <Items />}
             {tab === "connections" && <Connections />}

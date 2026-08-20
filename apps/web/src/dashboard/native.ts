@@ -307,11 +307,9 @@ export async function setupNotifTapIntake(): Promise<void> {
     try {
       const tap = JSON.parse(value) as { route?: string; itemId?: number };
       if (typeof tap.route !== "string" || !tap.route.startsWith("#/")) return;
-      if (tap.itemId != null) {
-        sessionStorage.setItem("lifepress.focusReaderItem", String(tap.itemId));
-      }
-      window.location.hash = tap.route;
-      window.dispatchEvent(new Event("lifepress:notiftap"));
+      // An itemId means the tap names one article → its dedicated page,
+      // which works regardless of the feed's pagination/filters.
+      window.location.hash = tap.itemId != null ? `#/item/${tap.itemId}` : tap.route;
     } catch {
       // malformed stash — drop it
     }
