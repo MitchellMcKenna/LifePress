@@ -134,6 +134,29 @@ const READER_SERVICES = new Set(["rss", "mastodon", "bluesky"]);
  * destination. The poll job derives the per-flow feed, so `feed` is never
  * stored in config. Returns canonical flows or a user-facing error.
  */
+/**
+ * Normalize connections.config.filters.title_regex in place: trim, drop when
+ * blank, reject what the ingest worker could not compile. Returns an error
+ * message, or null when the config is fine.
+ */
+function normalizeTitleFilter(config: Record<string, unknown>): string | null {
+  const filters = config.filters as Record<string, unknown> | undefined;
+  if (!filters || !("title_regex" in filters)) return null;
+  const pattern = String(filters.title_regex ?? "").trim();
+  if (!pattern) {
+    delete filters.title_regex;
+    return null;
+  }
+  if (pattern.length > 200) return "filter pattern too long";
+  try {
+    new RegExp(pattern, "i");
+  } catch {
+    return "invalid filter pattern";
+  }
+  filters.title_regex = pattern;
+  return null;
+}
+
 function resolveFlows(input: {
   service: string;
   flows?: ("timeline" | "reader")[] | undefined;
@@ -373,6 +396,9 @@ export function createApi(
         });
         if ("error" in resolved) return c.json({ error: resolved.error }, 400);
 
+        const addFilterError = normalizeTitleFilter(body.config);
+        if (addFilterError) return c.json({ error: addFilterError }, 400);
+
         const [me] = await db
           .select({ settings: users.settings })
           .from(users)
@@ -475,21 +501,8 @@ export function createApi(
         }
         delete nextConfig.feed;
 
-        // Title filter: normalize away a blank pattern, reject one ingest can't compile
-        const filters = nextConfig.filters as Record<string, unknown> | undefined;
-        if (filters && "title_regex" in filters) {
-          const pattern = String(filters.title_regex ?? "").trim();
-          if (!pattern) delete filters.title_regex;
-          else if (pattern.length > 200) return c.json({ error: "filter pattern too long" }, 400);
-          else {
-            try {
-              new RegExp(pattern, "i");
-            } catch {
-              return c.json({ error: "invalid filter pattern" }, 400);
-            }
-            filters.title_regex = pattern;
-          }
-        }
+        const filterError = normalizeTitleFilter(nextConfig);
+        if (filterError) return c.json({ error: filterError }, 400);
 
         // Flow change: recompute enabled flows + reset cursors (endpoints change)
         const wantFlows = body.flows !== undefined || body.destination !== undefined;

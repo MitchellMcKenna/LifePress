@@ -52,6 +52,31 @@ function relative(iso: string | null): string {
 
 const inputClass = "lp-input";
 
+/** Optional per-source title filter. Collapsed unless one is already set. */
+function TitleFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(!!value);
+  return (
+    <div className="text-xs">
+      <button type="button" onClick={() => setOpen(!open)} className="lp-ghost underline">
+        {open ? "\u25be Hide title filter" : "\u25b8 Add a title filter"}
+      </button>
+      {open && (
+        <div className="mt-2">
+          <input
+            className={inputClass}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="Keep titles matching this regex, e.g. Most (Pirated|Torrented) Movies"
+          />
+          <p className="mt-1 text-[color:var(--lp-muted)]">
+            Case-insensitive. Blank keeps every entry.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Collapsible "How to set this up" help block. */
 function SetupHelp({ help, helpUrl }: { help?: string | undefined; helpUrl?: string | undefined }) {
   const [open, setOpen] = useState(false);
@@ -244,6 +269,7 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
 
   const selected = services.find((s) => s.service === service);
   const fields = selected?.setup.fields ?? [];
+  const [titleRegex, setTitleRegex] = useState("");
   const social = SOCIAL.has(service);
 
   const add = useMutation({
@@ -260,6 +286,7 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
         ? [...(flowTimeline ? ["timeline"] : []), ...(flowReader ? ["reader"] : [])]
         : undefined;
       if (social && flows && flows.length === 0) throw new Error("pick at least one option");
+      const pattern = titleRegex.trim();
       const res = await api.connections.$post({
         json: {
           service,
@@ -268,7 +295,7 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
           ...(social
             ? { flows: flows as ("timeline" | "reader")[] }
             : { destination: READER_CAPABLE.has(service) ? destination : "timeline" }),
-          config,
+          config: pattern ? { ...config, filters: { title_regex: pattern } } : config,
         },
       });
       if (!res.ok) throw new Error(((await res.json()) as { error?: string }).error ?? "failed");
@@ -386,6 +413,7 @@ function AddConnection({ services, onAdded }: { services: ServiceInfo[]; onAdded
             </div>
           )}
           {error && <p className="text-sm text-[color:var(--lp-danger)]">{error}</p>}
+          <TitleFilter value={titleRegex} onChange={setTitleRegex} />
           <button type="submit" disabled={add.isPending} className="lp-btn sm">
             Add connection
           </button>
@@ -412,6 +440,12 @@ function EditConnection({
     }
     return init;
   });
+  const [titleRegex, setTitleRegex] = useState(() =>
+    String(
+      ((row.config as Record<string, unknown>).filters as Record<string, unknown> | undefined)
+        ?.title_regex ?? "",
+    ),
+  );
   const social = row.service === "mastodon" || row.service === "bluesky";
   const readerCapable = READER_CAPABLE.has(row.service);
   const currentFlows = row.flows ?? [row.destination];
@@ -442,7 +476,7 @@ function EditConnection({
         param: { id: row.id },
         json: {
           displayName: displayName || row.service,
-          config,
+          config: { ...config, filters: { title_regex: titleRegex.trim() } },
           ...(accessToken ? { accessToken } : {}),
           ...(social
             ? { flows: flows as ("timeline" | "reader")[] }
@@ -543,6 +577,7 @@ function EditConnection({
         </div>
       )}
       {error && <p className="text-sm text-[color:var(--lp-danger)]">{error}</p>}
+      <TitleFilter value={titleRegex} onChange={setTitleRegex} />
       <button type="submit" disabled={save.isPending} className="lp-btn sm">
         Save
       </button>
