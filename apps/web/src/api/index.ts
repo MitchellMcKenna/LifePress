@@ -23,7 +23,7 @@ import {
   users,
 } from "@lifepress/db";
 import { type FedContextData, resolveActor } from "@lifepress/federation";
-import { and, count, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Auth } from "../auth.ts";
@@ -462,8 +462,34 @@ export function createApi(
 
         // Merge config edits (feed is derived per-flow by the poll job, never stored)
         let nextConfig = { ...(row.config as Record<string, unknown>) };
-        if (body.config !== undefined) nextConfig = { ...nextConfig, ...body.config };
+        if (body.config !== undefined) {
+          nextConfig = { ...nextConfig, ...body.config };
+          // filters is edited a key at a time (e.g. just title_regex) — merge, don't replace
+          const prevFilters = (row.config as Record<string, unknown>).filters;
+          if (body.config.filters && prevFilters) {
+            nextConfig.filters = {
+              ...(prevFilters as Record<string, unknown>),
+              ...(body.config.filters as Record<string, unknown>),
+            };
+          }
+        }
         delete nextConfig.feed;
+
+        // Title filter: normalize away a blank pattern, reject one ingest can't compile
+        const filters = nextConfig.filters as Record<string, unknown> | undefined;
+        if (filters && "title_regex" in filters) {
+          const pattern = String(filters.title_regex ?? "").trim();
+          if (!pattern) delete filters.title_regex;
+          else if (pattern.length > 200) return c.json({ error: "filter pattern too long" }, 400);
+          else {
+            try {
+              new RegExp(pattern, "i");
+            } catch {
+              return c.json({ error: "invalid filter pattern" }, 400);
+            }
+            filters.title_regex = pattern;
+          }
+        }
 
         // Flow change: recompute enabled flows + reset cursors (endpoints change)
         const wantFlows = body.flows !== undefined || body.destination !== undefined;
@@ -528,10 +554,7 @@ export function createApi(
           .update(connections)
           .set({ notifyOnNew: c.req.valid("json").enabled, updatedAt: new Date() })
           .where(
-            and(
-              eq(connections.userId, c.get("userId")),
-              eq(connections.destination, "reader"),
-            ),
+            and(eq(connections.userId, c.get("userId")), eq(connections.destination, "reader")),
           )
           .returning({ id: connections.id });
         return c.json({ ok: true, updated: updated.length });
@@ -891,7 +914,7 @@ export function createApi(
         .from(connections)
         .where(and(eq(connections.userId, c.get("userId")), eq(connections.destination, "reader")));
       const merged = [
-        ...rows.map((r) => ({ ...r, kind: "ap" as const, notifyOnNew: false })),
+        ...rows.map((r) => ({ ...r, kind: "ap" as const, notifyOnNew: false, titleFilter: "" })),
         ...feeds.map((f) => {
           const feedUrl = String((f.config as Record<string, unknown>).feed_url ?? "");
           let host = feedUrl;
@@ -910,6 +933,10 @@ export function createApi(
             createdAt: f.createdAt,
             kind: "rss" as const,
             notifyOnNew: f.notifyOnNew,
+            titleFilter: String(
+              ((f.config as Record<string, unknown>).filters as Record<string, unknown> | undefined)
+                ?.title_regex ?? "",
+            ),
           };
         }),
       ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -1052,6 +1079,8 @@ export function createApi(
           id: inboxItems.id,
           source: inboxItems.source,
           objectType: inboxItems.objectType,
+          followingId: inboxItems.followingId,
+          connectionId: inboxItems.connectionId,
           authorName: inboxItems.authorName,
           authorHandle: inboxItems.authorHandle,
           authorUrl: inboxItems.authorUrl,
@@ -1166,6 +1195,154 @@ export function createApi(
       });
     })
 
+    // One author's items + their subscription (for the header + unfollow).
+    // `key` is the same id the /following list uses: a following-row uuid
+    // (AP) or `rss_<connectionId>`. Registered before /reader/:id so the
+    // numeric-id route can't shadow it.
+    .get(
+      "/reader/author/:key",
+      zValidator("query", z.object({ before: z.string().optional() })),
+      async (c) => {
+        const userId = c.get("userId");
+        const key = c.req.param("key");
+        const before = c.req.valid("query").before;
+        const isRss = key.startsWith("rss_");
+
+        // Resolve the subscription header + the item filter for this author.
+        let author: {
+          id: string;
+          name: string | null;
+          handle: string | null;
+          avatarUrl: string | null;
+          url: string | null;
+          source: string;
+          state: string;
+          following: boolean;
+        } | null = null;
+        let itemFilter: SQL | undefined;
+
+        if (isRss) {
+          const connId = key.slice(4);
+          const [conn] = await db
+            .select({
+              displayName: connections.displayName,
+              config: connections.config,
+              status: connections.status,
+            })
+            .from(connections)
+            .where(
+              and(
+                eq(connections.id, connId),
+                eq(connections.userId, userId),
+                eq(connections.destination, "reader"),
+              ),
+            )
+            .limit(1);
+          if (conn) {
+            const feedUrl = String((conn.config as Record<string, unknown>).feed_url ?? "");
+            let host = feedUrl;
+            try {
+              host = new URL(feedUrl).hostname;
+            } catch {}
+            author = {
+              id: key,
+              name: conn.displayName,
+              handle: host,
+              avatarUrl: null,
+              url: feedUrl,
+              source: "rss",
+              state: conn.status === "error" ? "error" : "accepted",
+              following: true,
+            };
+          }
+          itemFilter = eq(inboxItems.connectionId, connId);
+        } else {
+          // AP key must be a uuid — a bare eq() on a non-uuid throws in pg.
+          if (!/^[0-9a-f-]{36}$/i.test(key)) return c.json({ error: "not found" }, 404);
+          const [row] = await db
+            .select({
+              name: following.name,
+              handle: following.handle,
+              avatarUrl: following.avatarUrl,
+              url: following.url,
+              state: following.state,
+            })
+            .from(following)
+            .where(and(eq(following.id, key), eq(following.userId, userId)))
+            .limit(1);
+          if (row) {
+            author = {
+              id: key,
+              name: row.name,
+              handle: row.handle,
+              avatarUrl: row.avatarUrl,
+              url: row.url,
+              source: "ap",
+              state: row.state,
+              following: row.state === "accepted" || row.state === "pending",
+            };
+          }
+          itemFilter = eq(inboxItems.followingId, key);
+        }
+
+        if (!author) return c.json({ error: "not found" }, 404);
+
+        const conditions = [
+          eq(inboxItems.userId, userId),
+          isNull(inboxItems.deletedAt),
+          itemFilter,
+        ];
+        if (before) {
+          const [ms, id] = before.split(":");
+          const ts = new Date(Number(ms));
+          const beforeId = Number(id);
+          if (!Number.isNaN(ts.getTime()) && !Number.isNaN(beforeId)) {
+            const cursorCond = or(
+              lt(inboxItems.publishedAt, ts),
+              and(eq(inboxItems.publishedAt, ts), lt(inboxItems.id, beforeId)),
+            );
+            if (cursorCond) conditions.push(cursorCond);
+          }
+        }
+        const rows = await db
+          .select({
+            id: inboxItems.id,
+            source: inboxItems.source,
+            objectType: inboxItems.objectType,
+            followingId: inboxItems.followingId,
+            connectionId: inboxItems.connectionId,
+            authorName: inboxItems.authorName,
+            authorHandle: inboxItems.authorHandle,
+            authorUrl: inboxItems.authorUrl,
+            authorAvatarUrl: inboxItems.authorAvatarUrl,
+            boostedBy: inboxItems.boostedBy,
+            interact: inboxItems.interact,
+            likedAt: inboxItems.likedAt,
+            boostedAt: inboxItems.boostedAt,
+            title: inboxItems.title,
+            summaryHtml: inboxItems.summaryHtml,
+            bodyHtml: inboxItems.bodyHtml,
+            url: inboxItems.url,
+            imageUrl: inboxItems.imageUrl,
+            publishedAt: inboxItems.publishedAt,
+            readAt: inboxItems.readAt,
+          })
+          .from(inboxItems)
+          .where(and(...conditions))
+          .orderBy(desc(inboxItems.publishedAt), desc(inboxItems.id))
+          .limit(41);
+        const page = rows.slice(0, 40);
+        const last = page[page.length - 1];
+        // Refine the header chip to the items' real network (mastodon/bluesky/ap).
+        if (page[0]) author.source = page[0].source;
+        return c.json({
+          author,
+          items: page,
+          nextCursor: rows.length > 40 && last ? `${last.publishedAt.getTime()}:${last.id}` : null,
+        });
+      },
+    )
+
     // Single item, for the notification-tap deep link (the list is paginated
     // by publishedAt, so a just-received old article may not be on page one).
     // Registered after /reader/notify-check so :id can't shadow it.
@@ -1177,6 +1354,8 @@ export function createApi(
           id: inboxItems.id,
           source: inboxItems.source,
           objectType: inboxItems.objectType,
+          followingId: inboxItems.followingId,
+          connectionId: inboxItems.connectionId,
           authorName: inboxItems.authorName,
           authorHandle: inboxItems.authorHandle,
           authorUrl: inboxItems.authorUrl,

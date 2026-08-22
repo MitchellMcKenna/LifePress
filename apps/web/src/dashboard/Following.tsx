@@ -163,6 +163,23 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
     },
     onSettled: invalidate,
   });
+  // Title filter (rss only). Hidden until the 🔎 op opens the editor for a row.
+  const [filterFor, setFilterFor] = useState<string | null>(null);
+  const setFilter = useMutation({
+    mutationFn: async ({ id, pattern }: { id: string; pattern: string }) => {
+      const res = await api.connections[":id"].$patch({
+        param: { id: id.replace(/^rss_/, "") },
+        json: { config: { filters: { title_regex: pattern } } },
+      });
+      if (!res.ok) {
+        const body = (await res.json()) as unknown as { error?: string };
+        throw new Error(body.error ?? "could not save filter");
+      }
+      setFilterFor(null);
+    },
+    onError: (err) => setError(err.message),
+    onSettled: invalidate,
+  });
   const notifyAll = useMutation({
     mutationFn: async (enabled: boolean) => {
       if (enabled) ensureNotifyPermission();
@@ -327,63 +344,101 @@ export function Following({ embedded = false }: { embedded?: boolean } = {}) {
       )}
       <div className="lp-divide">
         {rows.map((row) => (
-          <div key={row.id} className="flex items-center justify-between gap-3 px-4 py-3">
-            <div className="flex min-w-0 items-center gap-3">
-              {row.avatarUrl ? (
-                <img src={row.avatarUrl} alt="" className="h-8 w-8 rounded-full" />
-              ) : row.kind === "rss" ? (
-                <div className="grid h-8 w-8 place-items-center rounded-full bg-orange-100 text-sm dark:bg-orange-900/40">
-                  📡
+          <div key={row.id} className="px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                {row.avatarUrl ? (
+                  <img src={row.avatarUrl} alt="" className="h-8 w-8 rounded-full" />
+                ) : row.kind === "rss" ? (
+                  <div className="grid h-8 w-8 place-items-center rounded-full bg-orange-100 text-sm dark:bg-orange-900/40">
+                    📡
+                  </div>
+                ) : (
+                  <div className="h-8 w-8 rounded-full bg-[color:var(--lp-panel2)]" />
+                )}
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{row.name ?? row.handle}</p>
+                  <p className="truncate text-xs text-[color:var(--lp-muted)]">
+                    {row.handle ?? row.actorUri}
+                  </p>
                 </div>
-              ) : (
-                <div className="h-8 w-8 rounded-full bg-[color:var(--lp-panel2)]" />
-              )}
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{row.name ?? row.handle}</p>
-                <p className="truncate text-xs text-[color:var(--lp-muted)]">
-                  {row.handle ?? row.actorUri}
-                </p>
+                {row.kind === "rss" ? (
+                  <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
+                    rss
+                  </span>
+                ) : (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${STATE_STYLES[row.state] ?? ""}`}
+                  >
+                    {row.state}
+                  </span>
+                )}
               </div>
-              {row.kind === "rss" ? (
-                <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
-                  rss
-                </span>
-              ) : (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs ${STATE_STYLES[row.state] ?? ""}`}
-                >
-                  {row.state}
-                </span>
-              )}
-            </div>
-            <div className="lp-ops">
-              {row.kind === "rss" && (
+              <div className="lp-ops">
+                {row.kind === "rss" && (
+                  <button
+                    type="button"
+                    className="lp-op"
+                    title={
+                      row.titleFilter
+                        ? `Only titles matching /${row.titleFilter}/i`
+                        : "Filter entries by title"
+                    }
+                    aria-pressed={!!row.titleFilter}
+                    onClick={() => setFilterFor(filterFor === row.id ? null : row.id)}
+                  >
+                    🔎
+                  </button>
+                )}
+                {row.kind === "rss" && (
+                  <button
+                    type="button"
+                    className="lp-op"
+                    title={row.notifyOnNew ? "Notifying on new entries" : "Notify on new entries"}
+                    aria-pressed={row.notifyOnNew}
+                    disabled={toggleNotify.isPending}
+                    onClick={() => toggleNotify.mutate({ id: row.id, on: !row.notifyOnNew })}
+                  >
+                    {row.notifyOnNew ? "🔔" : "🔕"}
+                  </button>
+                )}
+                {row.kind === "ap" && (row.state === "pending" || row.state === "rejected") && (
+                  <button type="button" className="lp-op" onClick={() => retry.mutate(row.id)}>
+                    Retry
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="lp-op"
-                  title={row.notifyOnNew ? "Notifying on new entries" : "Notify on new entries"}
-                  aria-pressed={row.notifyOnNew}
-                  disabled={toggleNotify.isPending}
-                  onClick={() => toggleNotify.mutate({ id: row.id, on: !row.notifyOnNew })}
+                  className="lp-op del"
+                  onClick={() => {
+                    if (confirm(`Unfollow ${row.name ?? row.handle}?`)) unfollow.mutate(row.id);
+                  }}
                 >
-                  {row.notifyOnNew ? "🔔" : "🔕"}
+                  Unfollow
                 </button>
-              )}
-              {row.kind === "ap" && (row.state === "pending" || row.state === "rejected") && (
-                <button type="button" className="lp-op" onClick={() => retry.mutate(row.id)}>
-                  Retry
-                </button>
-              )}
-              <button
-                type="button"
-                className="lp-op del"
-                onClick={() => {
-                  if (confirm(`Unfollow ${row.name ?? row.handle}?`)) unfollow.mutate(row.id);
+              </div>
+            </div>
+            {filterFor === row.id && (
+              <form
+                className="mt-2 flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setError(null);
+                  const pattern = new FormData(e.currentTarget).get("pattern");
+                  setFilter.mutate({ id: row.id, pattern: String(pattern ?? "") });
                 }}
               >
-                Unfollow
-              </button>
-            </div>
+                <input
+                  name="pattern"
+                  className={inputClass}
+                  defaultValue={row.titleFilter}
+                  placeholder="Keep titles matching this regex — blank keeps everything"
+                />
+                <button type="submit" className="lp-op" disabled={setFilter.isPending}>
+                  Save
+                </button>
+              </form>
+            )}
           </div>
         ))}
       </div>

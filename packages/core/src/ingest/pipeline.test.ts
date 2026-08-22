@@ -44,6 +44,24 @@ describe("ingest pipeline", () => {
     expect(await runIngestPipeline(item, ctx({ keyword_blocklist: ["sponsored"] }))).toBeNull();
   });
 
+  it("keeps only titles matching title_regex", async () => {
+    const keep = { ...baseItem, title: "Top 10 Most Pirated Movies of The Week" };
+    const drop = { ...baseItem, title: "Nintendo Wipes Out 400+ Emulator Repos" };
+    const filters = { title_regex: "Most (Pirated|Torrented) Movies" };
+    expect(await runIngestPipeline(keep, ctx(filters))).not.toBeNull();
+    expect(await runIngestPipeline(drop, ctx(filters))).toBeNull();
+    // case-insensitive, and untitled items can never match a title filter
+    expect(
+      await runIngestPipeline({ ...keep, title: "most pirated movies" }, ctx(filters)),
+    ).not.toBeNull();
+    expect(await runIngestPipeline(baseItem, ctx(filters))).toBeNull();
+  });
+
+  it("fails open on an unparseable title_regex", async () => {
+    const item = { ...baseItem, title: "anything" };
+    expect(await runIngestPipeline(item, ctx({ title_regex: "([" }))).not.toBeNull();
+  });
+
   it("extracts lead image from body html", async () => {
     const item = await runIngestPipeline(
       { ...baseItem, bodyHtml: '<p>x</p><img src="https://example.com/a.jpg">' },

@@ -75,7 +75,10 @@ export const sanitizeMiddleware: IngestMiddleware = async (item, _ctx, next) => 
   });
 };
 
-/** Config-driven drops, e.g. filters: { exclude_verbs: ["pushed"], keyword_blocklist: [...] } */
+/**
+ * Config-driven drops, e.g. filters: { exclude_verbs: ["pushed"],
+ * keyword_blocklist: [...], title_regex: "Most (Pirated|Torrented) Movies" }
+ */
 export const connectionFiltersMiddleware: IngestMiddleware = async (item, ctx, next) => {
   const excludeVerbs = ctx.filters.exclude_verbs;
   if (Array.isArray(excludeVerbs) && excludeVerbs.includes(item.verb)) return null;
@@ -84,6 +87,16 @@ export const connectionFiltersMiddleware: IngestMiddleware = async (item, ctx, n
     const haystack = `${item.title ?? ""} ${item.bodyHtml ?? ""}`.toLowerCase();
     if (blocklist.some((k) => typeof k === "string" && haystack.includes(k.toLowerCase()))) {
       return null;
+    }
+  }
+  // Keep-only: title must match. Patterns are validated on save; a bad one here fails open.
+  const titleRegex = ctx.filters.title_regex;
+  if (typeof titleRegex === "string" && titleRegex.trim()) {
+    try {
+      // ponytail: title sliced to bound regex backtracking; swap in RE2 if patterns get hostile
+      if (!new RegExp(titleRegex, "i").test((item.title ?? "").slice(0, 300))) return null;
+    } catch {
+      // unparseable pattern — don't silently swallow the feed
     }
   }
   return next(item);
