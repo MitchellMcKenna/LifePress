@@ -3,7 +3,12 @@
  */
 import type { Federation } from "@fedify/fedify";
 import { zValidator } from "@hono/zod-validator";
-import { buildOpml, listConnectors, parseOpmlFeeds } from "@lifepress/connectors";
+import {
+  buildOpml,
+  listConnectors,
+  mergeValidatedConfig,
+  parseOpmlFeeds,
+} from "@lifepress/connectors";
 import type { Config, JobQueue, TokenBroker } from "@lifepress/core";
 import {
   createSafeFetch,
@@ -430,7 +435,7 @@ export function createApi(
             userId: c.get("userId"),
             service: body.service,
             displayName: body.displayName ?? connector.displayName,
-            config: parsed.data as Record<string, unknown>,
+            config: mergeValidatedConfig(cfg, parsed.data as Record<string, unknown>),
             accessTokenEnc: body.accessToken
               ? encryptSecret(body.accessToken, config.LIFEPRESS_SECRET)
               : null,
@@ -534,7 +539,10 @@ export function createApi(
           if (parsed && !parsed.success) {
             return c.json({ error: "invalid config", issues: parsed.error.issues }, 400);
           }
-          patch.config = parsed?.data ?? nextConfig;
+          patch.config = mergeValidatedConfig(
+            nextConfig,
+            parsed?.data as Record<string, unknown> | undefined,
+          );
         }
         if (body.accessToken !== undefined) {
           patch.accessTokenEnc = body.accessToken

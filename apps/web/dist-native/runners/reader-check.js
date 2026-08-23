@@ -96,6 +96,9 @@ addEventListener("readerCheck", async (resolve, _reject, args) => {
             scheduleAt: new Date(base + i * 300),
             // Tap routing: AppViewController stashes this for the SPA, which
             // opens the reader scrolled to this article.
+            // Opts this notification into the long-press actions AppDelegate
+            // registers (currently just "Mark as read").
+            actionTypeId: "reader-item",
             extra: { route: "#/reader", itemId: item.id },
           })),
       );

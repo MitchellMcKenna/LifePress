@@ -1,4 +1,5 @@
 import Capacitor
+import UIKit
 import UserNotifications
 
 /// Subclass hook for iOS-native WebView behaviors Capacitor doesn't expose
@@ -7,6 +8,12 @@ class AppViewController: CAPBridgeViewController, UNUserNotificationCenterDelega
     /// Capacitor's NotificationRouter, captured so push taps keep routing
     /// through the JS bridge (pushNotificationActionPerformed).
     private var capacitorNotificationDelegate: UNUserNotificationCenterDelegate?
+
+    /// Category carrying the reader item's long-press actions. Notifications
+    /// opt in via `actionTypeId` in reader-check.js; AppDelegate registers the
+    /// buttons themselves (the background-runner plugin never does).
+    static let readerCategoryId = "reader-item"
+    static let markReadActionId = "LIFEPRESS_MARK_READ"
 
     override open func capacitorDidLoad() {
         // Edge-swipe to navigate back, matching Mobile Safari — pairs with
@@ -47,6 +54,15 @@ class AppViewController: CAPBridgeViewController, UNUserNotificationCenterDelega
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        // "Mark as read" from the long-press actions. Handled natively so the
+        // app never opens: the plugin's JS event forwards neither the action
+        // identifier nor cap_extra, so this cannot live in the runner.
+        if response.actionIdentifier == Self.markReadActionId {
+            let extra = response.notification.request.content.userInfo["cap_extra"] as? [String: Any]
+            markItemRead(extra?["itemId"], completionHandler: completionHandler)
+            return
+        }
+
         // Runner-scheduled notifications carry routing info in cap_extra.
         // Stash it where @capacitor/preferences actually reads: this plugin
         // version (7.x) ignores the config `group` and always uses
@@ -74,5 +90,56 @@ class AppViewController: CAPBridgeViewController, UNUserNotificationCenterDelega
         } else {
             completionHandler()
         }
+    }
+
+    /// PATCH /api/v1/reader/<id> {"action":"read"} against the instance and
+    /// bearer token the runner's syncAuth event stashed (CapacitorKV writes
+    /// straight to UserDefaults.standard).
+    private func markItemRead(_ rawId: Any?, completionHandler: @escaping () -> Void) {
+        let itemId: String
+        if let n = rawId as? Int {
+            itemId = String(n)
+        } else if let s = rawId as? String, !s.isEmpty {
+            itemId = s
+        } else {
+            completionHandler()
+            return
+        }
+
+        let defaults = UserDefaults.standard
+        guard var instance = defaults.string(forKey: "instance"),
+              let token = defaults.string(forKey: "token"),
+              !instance.isEmpty, !token.isEmpty else {
+            completionHandler()
+            return
+        }
+        while instance.hasSuffix("/") { instance.removeLast() }
+        guard let url = URL(string: "\(instance)/api/v1/reader/\(itemId)") else {
+            completionHandler()
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.httpBody = Data(#"{"action":"read"}"#.utf8)
+
+        // A notification-action launch is short-lived; hold the process open
+        // for the round trip rather than losing the write.
+        var assertion = UIBackgroundTaskIdentifier.invalid
+        assertion = UIApplication.shared.beginBackgroundTask(withName: "lifepress.markRead") {
+            if assertion != .invalid {
+                UIApplication.shared.endBackgroundTask(assertion)
+                assertion = .invalid
+            }
+        }
+        URLSession.shared.dataTask(with: request) { _, _, _ in
+            if assertion != .invalid {
+                UIApplication.shared.endBackgroundTask(assertion)
+                assertion = .invalid
+            }
+            completionHandler()
+        }.resume()
     }
 }

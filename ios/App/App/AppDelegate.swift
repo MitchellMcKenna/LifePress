@@ -1,6 +1,7 @@
 import UIKit
 import Capacitor
 import CapacitorBackgroundRunner
+import UserNotifications
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -18,6 +19,24 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // Info.plist identifiers, KV sync and permissions were all correct.
         BackgroundRunnerPlugin.registerBackgroundTask()
         BackgroundRunnerPlugin.handleApplicationDidFinishLaunching(launchOptions: launchOptions)
+
+        // Long-press actions for reader notifications. Registered here, not in
+        // capacitorDidLoad, so they exist before any notification is delivered
+        // on a background launch. No .foreground option: tapping "Mark as read"
+        // must not open the app, which is the whole point of the button.
+        let markRead = UNNotificationAction(
+            identifier: AppViewController.markReadActionId,
+            title: "Mark as read",
+            options: []
+        )
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(
+                identifier: AppViewController.readerCategoryId,
+                actions: [markRead],
+                intentIdentifiers: [],
+                options: []
+            )
+        ])
         return true
     }
 

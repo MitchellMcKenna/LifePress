@@ -178,3 +178,16 @@ export interface Connector {
    */
   publish?(ctx: PublishContext, post: PublishablePost): Promise<PublishResult>;
 }
+
+/**
+ * Zod object schemas strip unknown keys, so handing a connector's parsed output
+ * straight to storage silently drops config kept OUTSIDE the connector schema —
+ * `filters` above all. Keep the validated fields, preserve everything else the
+ * caller sent.
+ */
+export function mergeValidatedConfig(
+  raw: Record<string, unknown>,
+  parsed: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  return { ...raw, ...(parsed ?? {}) };
+}
