@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type UseQueryResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { api } from "./api.ts";
 
 const STATUS_STYLES: Record<string, string> = {
@@ -53,8 +53,39 @@ function relative(iso: string | null): string {
 const inputClass = "lp-input";
 
 /** Optional per-source title filter. Collapsed unless one is already set. */
-function TitleFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function TitleFilter({
+  value,
+  onChange,
+  connectionId,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  /** Existing connections can preview against their own stored items. */
+  connectionId?: string;
+}) {
   const [open, setOpen] = useState(!!value);
+  // Typing a regex goes through invalid states ("Most (") — settle before
+  // asking the server what it would keep.
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(value), 350);
+    return () => clearTimeout(t);
+  }, [value]);
+
+  const preview = useQuery({
+    queryKey: ["filter-preview", connectionId, settled],
+    enabled: open && !!connectionId,
+    queryFn: async () => {
+      const res = await api.connections[":id"]["filter-preview"].$get({
+        param: { id: connectionId as string },
+        query: { pattern: settled },
+      });
+      if (!res.ok) throw new Error("preview failed");
+      return res.json();
+    },
+    retry: false,
+  });
+
   return (
     <div className="text-xs">
       <button type="button" onClick={() => setOpen(!open)} className="lp-ghost underline">
@@ -71,7 +102,59 @@ function TitleFilter({ value, onChange }: { value: string; onChange: (v: string)
           <p className="mt-1 text-[color:var(--lp-muted)]">
             Case-insensitive. Blank keeps every entry.
           </p>
+          {connectionId && <FilterPreview query={preview} pattern={settled} />}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Shows which of a feed's recent stored items the current pattern would keep. */
+function FilterPreview({
+  query,
+  pattern,
+}: {
+  query: UseQueryResult<{
+    total: number;
+    matched: number;
+    items: { title: string | null; matched: boolean }[];
+  }>;
+  pattern: string;
+}) {
+  if (query.isError) return <p className="mt-2 text-red-500">Not a valid pattern yet.</p>;
+  const data = query.data;
+  if (!data) return <p className="mt-2 text-[color:var(--lp-muted)]">Checking recent items…</p>;
+  if (data.total === 0) {
+    return (
+      <p className="mt-2 text-[color:var(--lp-muted)]">
+        No items stored from this feed yet, so there is nothing to preview.
+      </p>
+    );
+  }
+  const kept = data.items.filter((i) => i.matched);
+  return (
+    <div className="mt-2 rounded-lg bg-[color:var(--lp-panel2)] p-2">
+      <p className="text-[color:var(--lp-muted)]">
+        {pattern ? (
+          <>
+            Would keep <b>{data.matched}</b> of the last {data.total} items
+          </>
+        ) : (
+          <>Keeping all {data.total} recent items</>
+        )}
+      </p>
+      {pattern && data.matched === 0 && (
+        <p className="mt-1 text-amber-500">Nothing matches — this filter would drop everything.</p>
+      )}
+      <ul className="mt-1 space-y-0.5">
+        {kept.slice(0, 8).map((i, n) => (
+          <li key={`${n}-${i.title ?? ""}`} className="truncate">
+            {i.title ?? "(untitled)"}
+          </li>
+        ))}
+      </ul>
+      {kept.length > 8 && (
+        <p className="mt-1 text-[color:var(--lp-muted)]">and {kept.length - 8} more</p>
       )}
     </div>
   );
@@ -163,7 +246,22 @@ export function Connections() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{row.displayName ?? row.service}</span>
+                  {row.service === "rss" ? (
+                    // Feed title opens that feed's own page (#/author/rss_<connId>),
+                    // the same route ReaderCard's author button uses.
+                    <button
+                      type="button"
+                      className="font-medium underline decoration-dotted underline-offset-2"
+                      title={`View items from ${row.displayName ?? row.service}`}
+                      onClick={() => {
+                        window.location.hash = `#/author/rss_${row.id}`;
+                      }}
+                    >
+                      {row.displayName ?? row.service}
+                    </button>
+                  ) : (
+                    <span className="font-medium">{row.displayName ?? row.service}</span>
+                  )}
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLES[row.status] ?? ""}`}
                   >
@@ -577,7 +675,7 @@ function EditConnection({
         </div>
       )}
       {error && <p className="text-sm text-[color:var(--lp-danger)]">{error}</p>}
-      <TitleFilter value={titleRegex} onChange={setTitleRegex} />
+      <TitleFilter value={titleRegex} onChange={setTitleRegex} connectionId={row.id} />
       <button type="submit" disabled={save.isPending} className="lp-btn sm">
         Save
       </button>

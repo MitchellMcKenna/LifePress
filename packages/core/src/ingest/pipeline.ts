@@ -75,6 +75,24 @@ export const sanitizeMiddleware: IngestMiddleware = async (item, _ctx, next) => 
   });
 };
 
+/** Longest title we run a user regex against — bounds catastrophic backtracking. */
+const TITLE_MATCH_LIMIT = 300;
+
+/**
+ * The title-filter predicate. Exported so the "what would this filter keep?"
+ * preview runs the exact same test ingest does, instead of a lookalike that
+ * can drift. Patterns are validated on save; an unparseable one fails open
+ * here so a bad filter never silently swallows a whole feed.
+ */
+export function matchesTitleFilter(pattern: string, title: string | null | undefined): boolean {
+  try {
+    // ponytail: slice bounds backtracking; swap in RE2 if patterns get hostile
+    return new RegExp(pattern, "i").test((title ?? "").slice(0, TITLE_MATCH_LIMIT));
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Config-driven drops, e.g. filters: { exclude_verbs: ["pushed"],
  * keyword_blocklist: [...], title_regex: "Most (Pirated|Torrented) Movies" }
@@ -89,15 +107,10 @@ export const connectionFiltersMiddleware: IngestMiddleware = async (item, ctx, n
       return null;
     }
   }
-  // Keep-only: title must match. Patterns are validated on save; a bad one here fails open.
+  // Keep-only: title must match.
   const titleRegex = ctx.filters.title_regex;
   if (typeof titleRegex === "string" && titleRegex.trim()) {
-    try {
-      // ponytail: title sliced to bound regex backtracking; swap in RE2 if patterns get hostile
-      if (!new RegExp(titleRegex, "i").test((item.title ?? "").slice(0, 300))) return null;
-    } catch {
-      // unparseable pattern — don't silently swallow the feed
-    }
+    if (!matchesTitleFilter(titleRegex, item.title)) return null;
   }
   return next(item);
 };

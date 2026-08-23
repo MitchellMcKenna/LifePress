@@ -10,6 +10,7 @@ import {
   decryptSecretToString,
   encryptSecret,
   getEntitlements,
+  matchesTitleFilter,
 } from "@lifepress/core";
 import {
   connections,
@@ -546,6 +547,67 @@ export function createApi(
         }
         await db.update(connections).set(patch).where(where);
         return c.json({ ok: true });
+      },
+    )
+
+    // "What would this filter keep?" — runs the ingest predicate over items we
+    // already stored, so the preview can never disagree with what ingest does.
+    .get(
+      "/connections/:id/filter-preview",
+      zValidator("query", z.object({ pattern: z.string().max(200) })),
+      async (c) => {
+        const userId = c.get("userId");
+        const pattern = c.req.valid("query").pattern.trim();
+        const [row] = await db
+          .select({ id: connections.id })
+          .from(connections)
+          .where(and(eq(connections.id, c.req.param("id")), eq(connections.userId, userId)))
+          .limit(1);
+        if (!row) return c.json({ error: "not found" }, 404);
+        if (pattern) {
+          try {
+            new RegExp(pattern, "i");
+          } catch {
+            return c.json({ error: "invalid filter pattern" }, 400);
+          }
+        }
+
+        // A connection's items land in the reader inbox or the public timeline
+        // depending on its flow; sample both rather than re-deriving the flow.
+        const SAMPLE = 50;
+        const [inbox, timeline] = await Promise.all([
+          db
+            .select({ title: inboxItems.title, publishedAt: inboxItems.publishedAt })
+            .from(inboxItems)
+            .where(
+              and(
+                eq(inboxItems.userId, userId),
+                eq(inboxItems.connectionId, row.id),
+                isNull(inboxItems.deletedAt),
+              ),
+            )
+            .orderBy(desc(inboxItems.publishedAt))
+            .limit(SAMPLE),
+          db
+            .select({ title: items.title, publishedAt: items.publishedAt })
+            .from(items)
+            .where(and(eq(items.userId, userId), eq(items.connectionId, row.id)))
+            .orderBy(desc(items.publishedAt))
+            .limit(SAMPLE),
+        ]);
+
+        const sample = [...inbox, ...timeline]
+          .sort((x, y) => y.publishedAt.getTime() - x.publishedAt.getTime())
+          .slice(0, SAMPLE)
+          .map((r) => ({
+            title: r.title,
+            matched: !pattern || matchesTitleFilter(pattern, r.title),
+          }));
+        return c.json({
+          total: sample.length,
+          matched: sample.filter((x) => x.matched).length,
+          items: sample,
+        });
       },
     )
 

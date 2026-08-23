@@ -463,8 +463,11 @@ a {
   margin-bottom: 10px;
   box-shadow: var(--lp-card-shadow);
 }
-.lp-card.read {
-  opacity: 0.62;
+/* Read state: never dim the card — body text has to stay readable. The unread
+   dot plus a lighter, muted headline carry it (mail-client convention). */
+.lp-card.read .lp-txt .t {
+  font-weight: 400;
+  color: var(--lp-muted);
 }
 .lp-card.tappable {
   cursor: pointer;
