@@ -9,6 +9,7 @@ import { Login } from "./Login.tsx";
 import { Notifications } from "./Notifications.tsx";
 import { getInstanceUrl, isNative, isStandalone, setToken } from "./native.ts";
 import { Reader } from "./Reader.tsx";
+import { ReaderAuthorPage } from "./ReaderAuthorPage.tsx";
 import { ReaderItemPage } from "./ReaderItemPage.tsx";
 import { Search } from "./Search.tsx";
 import { Settings } from "./Settings.tsx";
@@ -36,16 +37,19 @@ const VALID_TABS = new Set<string>([
   "search",
 ]);
 
-/** #/item/<id> is the notification deep link; everything else is a tab. */
-function parseHash(): { tab: Tab; itemId: number | null } {
+/** #/item/<id> (notification deep link) and #/author/<key> (a subscription's
+ * page) are sub-routes of Home; everything else is a tab. */
+function parseHash(): { tab: Tab; itemId: number | null; authorKey: string | null } {
   const h = window.location.hash.replace(/^#\/?/, "");
-  const m = h.match(/^item\/(\d+)$/);
-  if (m) return { tab: "home", itemId: Number(m[1]) };
-  return { tab: (VALID_TABS.has(h) ? h : "home") as Tab, itemId: null };
+  const item = h.match(/^item\/(\d+)$/);
+  if (item) return { tab: "home", itemId: Number(item[1]), authorKey: null };
+  const author = h.match(/^author\/(.+)$/);
+  if (author) return { tab: "home", itemId: null, authorKey: decodeURIComponent(author[1] ?? "") };
+  return { tab: (VALID_TABS.has(h) ? h : "home") as Tab, itemId: null, authorKey: null };
 }
 
 /** Route state backed by location.hash so back-swipe/deep links work. */
-function useRouteState(): [Tab, number | null, (t: Tab) => void] {
+function useRouteState(): [Tab, number | null, string | null, (t: Tab) => void] {
   const [route, setRoute] = useState(parseHash);
   useEffect(() => {
     const onPop = () => setRoute(parseHash());
@@ -57,14 +61,16 @@ function useRouteState(): [Tab, number | null, (t: Tab) => void] {
     };
   }, []);
   const setTab = (t: Tab) => {
-    if (t !== route.tab || route.itemId != null) window.history.pushState(null, "", `#/${t}`);
-    setRoute({ tab: t, itemId: null });
+    if (t !== route.tab || route.itemId != null || route.authorKey != null) {
+      window.history.pushState(null, "", `#/${t}`);
+    }
+    setRoute({ tab: t, itemId: null, authorKey: null });
   };
-  return [route.tab, route.itemId, setTab];
+  return [route.tab, route.itemId, route.authorKey, setTab];
 }
 
 export function App() {
-  const [tab, itemId, setTab] = useRouteState();
+  const [tab, itemId, authorKey, setTab] = useRouteState();
   // Native: gated on a chosen instance. InstancePicker reloads after saving one,
   // so this is derived (no setter) — the reload re-reads it as true.
   const instanceReady = !isNative() || !!getInstanceUrl();
@@ -186,7 +192,9 @@ export function App() {
             </nav>
 
             {tab === "home" &&
-              (itemId != null ? (
+              (authorKey != null ? (
+                <ReaderAuthorPage authorKey={authorKey} onBack={() => setTab("home")} />
+              ) : itemId != null ? (
                 <ReaderItemPage id={itemId} onBack={() => setTab("home")} />
               ) : (
                 <Reader />

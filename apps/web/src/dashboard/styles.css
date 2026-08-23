@@ -466,6 +466,9 @@ a {
 .lp-card.read {
   opacity: 0.62;
 }
+.lp-card.tappable {
+  cursor: pointer;
+}
 .lp-boost {
   display: flex;
   align-items: center;
@@ -478,6 +481,68 @@ a {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.lp-author-hd {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+.lp-author-ava {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  flex: none;
+  object-fit: cover;
+}
+.lp-author-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lp-author-meta b {
+  font-size: 15px;
+  font-weight: 700;
+}
+.lp-author-meta span {
+  color: var(--lp-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-author-acts {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.lp-authorbtn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lp-authorbtn:disabled {
+  cursor: default;
+}
+.lp-authorbtn:not(:disabled):hover .lp-who b {
+  text-decoration: underline;
 }
 .lp-ava {
   width: 36px;

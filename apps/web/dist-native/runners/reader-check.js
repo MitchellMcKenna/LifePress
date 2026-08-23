@@ -77,7 +77,43 @@ addEventListener("readerCheck", async (resolve, _reject, args) => {
     // (no cursor) just seeds it without notifying.
     CapacitorKV.set("since", data.now);
     status.count = data.count;
-    if (data.count > 0) {
+    const items = data.items || [];
+    if (items.length > 0) {
+      // One notification per article so each can deep-link to its item.
+      // Reversed (server sends newest-first) so the newest banner stacks on
+      // top. Staggered scheduleAt keeps iOS from coalescing the batch.
+      // Notification id = item id + offset: stable (a re-notified item
+      // replaces itself, no dupes) and clear of the 42421/42422 test ids.
+      const base = Date.now() + 2000;
+      CapacitorNotifications.schedule(
+        items
+          .slice()
+          .reverse()
+          .map((item, i) => ({
+            id: 50000000 + item.id,
+            title: item.author || "New reader item",
+            body: item.title || "Open LifePress to read",
+            scheduleAt: new Date(base + i * 300),
+            // Tap routing: AppViewController stashes this for the SPA, which
+            // opens the reader scrolled to this article.
+            extra: { route: "#/reader", itemId: item.id },
+          })),
+      );
+      if (data.count > items.length) {
+        // Server caps the list at 50; summarize the overflow.
+        CapacitorNotifications.schedule([
+          {
+            id: 42421,
+            title: "And " + (data.count - items.length) + " more reader items",
+            body: "Open LifePress to read the rest",
+            scheduleAt: new Date(base + items.length * 300),
+            extra: { route: "#/reader" },
+          },
+        ]);
+      }
+    } else if (data.count > 0) {
+      // Older server without `items` in the payload: fall back to the
+      // single summary notification.
       const latest = data.latest || {};
       const detail = [latest.title, latest.author].filter(Boolean).join(" — ");
       CapacitorNotifications.schedule([
@@ -87,8 +123,6 @@ addEventListener("readerCheck", async (resolve, _reject, args) => {
             data.count === 1 ? "New item in your reader" : data.count + " new reader items",
           body: detail || "Open LifePress to read",
           scheduleAt: new Date(Date.now() + 2000),
-          // Tap routing: AppViewController stashes this for the SPA (single
-          // new item → jump to it; burst → just land on the reader)
           extra: {
             route: "#/reader",
             ...(data.count === 1 && latest.id ? { itemId: latest.id } : {}),

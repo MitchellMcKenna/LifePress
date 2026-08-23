@@ -48,9 +48,12 @@ class AppViewController: CAPBridgeViewController, UNUserNotificationCenterDelega
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         // Runner-scheduled notifications carry routing info in cap_extra.
-        // Stash it in the App Group (share-extension pattern) — the SPA
-        // consumes it on launch/foreground, covering both cold-start and
-        // already-running taps.
+        // Stash it where @capacitor/preferences actually reads: this plugin
+        // version (7.x) ignores the config `group` and always uses
+        // UserDefaults.standard with a "CapacitorStorage." key prefix. The
+        // notification delegate runs in the main app process (unlike the
+        // share extension), so a plain standard write is visible to the SPA,
+        // which consumes it on launch/foreground (cold-start + running taps).
         let userInfo = response.notification.request.content.userInfo
         if let extra = userInfo["cap_extra"] as? [String: Any],
            extra["route"] != nil {
@@ -58,8 +61,7 @@ class AppViewController: CAPBridgeViewController, UNUserNotificationCenterDelega
             payload["at"] = Date().timeIntervalSince1970
             if let data = try? JSONSerialization.data(withJSONObject: payload),
                let json = String(data: data, encoding: .utf8) {
-                UserDefaults(suiteName: "group.me.lifepress.app")?
-                    .set(json, forKey: "pendingNotifTap")
+                UserDefaults.standard.set(json, forKey: "CapacitorStorage.pendingNotifTap")
             }
         }
         // Taps always forward: Capacitor's router fires the JS events and

@@ -32,6 +32,8 @@ export interface ReaderItem {
   id: number;
   source: string;
   objectType: string;
+  followingId: string | null;
+  connectionId: string | null;
   authorName: string | null;
   authorHandle: string | null;
   authorUrl: string | null;
@@ -57,8 +59,10 @@ function timeAgo(iso: string): string {
 }
 
 /** One reader article card. Owns its read/like/boost/reply mutations so the
- * feed list and the single-item page render the exact same thing. */
-export function ReaderCard({ item }: { item: ReaderItem }) {
+ * feed list and the single-item page render the exact same thing.
+ * `navigable` (feed only) makes a body tap open the item's own page; the
+ * item page itself renders non-navigable so it doesn't re-open itself. */
+export function ReaderCard({ item, navigable }: { item: ReaderItem; navigable?: boolean }) {
   const queryClient = useQueryClient();
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["reader"] });
@@ -92,17 +96,42 @@ export function ReaderCard({ item }: { item: ReaderItem }) {
   });
 
   const name = item.authorName ?? item.authorHandle ?? item.source;
+  // The subscription this item came from, keyed like the /following list
+  // (uuid for AP, rss_<connId> for RSS). Null → no page to open (e.g. an
+  // item orphaned after an unfollow set following_id NULL).
+  const authorKey =
+    item.source === "rss"
+      ? item.connectionId
+        ? `rss_${item.connectionId}`
+        : null
+      : item.followingId;
+  const goAuthor = authorKey
+    ? (e: { stopPropagation: () => void }) => {
+        e.stopPropagation();
+        window.location.hash = `#/author/${authorKey}`;
+      }
+    : undefined;
   return (
     <article
       id={`reader-item-${item.id}`}
-      className={`lp-card ${item.readAt ? "read" : ""}`}
-      onClick={() => {
+      className={`lp-card ${item.readAt ? "read" : ""} ${navigable ? "tappable" : ""}`}
+      onClick={(e) => {
+        // Links/buttons/reply box handle their own clicks (source link,
+        // like/boost/reply); only a tap on the card body should act.
+        if ((e.target as HTMLElement).closest("a,button,input,textarea,label")) return;
+        if (navigable) {
+          window.location.hash = `#/item/${item.id}`;
+          return;
+        }
         if (!item.readAt) markRead.mutate({ id: item.id, action: "read" });
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && !item.readAt) {
-          markRead.mutate({ id: item.id, action: "read" });
+        if (e.key !== "Enter") return;
+        if (navigable) {
+          window.location.hash = `#/item/${item.id}`;
+          return;
         }
+        if (!item.readAt) markRead.mutate({ id: item.id, action: "read" });
       }}
     >
       {item.boostedBy && (
@@ -112,17 +141,25 @@ export function ReaderCard({ item }: { item: ReaderItem }) {
       )}
       <div className="lp-row">
         {!item.readAt && <span className="lp-dot" />}
-        {item.authorAvatarUrl ? (
-          <img src={item.authorAvatarUrl} alt="" className="lp-ava" />
-        ) : (
-          <span className="lp-ava" style={{ background: avaColor(name) }}>
-            {initials(name)}
-          </span>
-        )}
-        <div className="lp-who">
-          <b>{name}</b>
-          {item.authorHandle && <span>{item.authorHandle}</span>}
-        </div>
+        <button
+          type="button"
+          className="lp-authorbtn"
+          onClick={goAuthor}
+          disabled={!goAuthor}
+          title={goAuthor ? `View ${name}` : undefined}
+        >
+          {item.authorAvatarUrl ? (
+            <img src={item.authorAvatarUrl} alt="" className="lp-ava" />
+          ) : (
+            <span className="lp-ava" style={{ background: avaColor(name) }}>
+              {initials(name)}
+            </span>
+          )}
+          <div className="lp-who">
+            <b>{name}</b>
+            {item.authorHandle && <span>{item.authorHandle}</span>}
+          </div>
+        </button>
         <span className="lp-src">{sourceLabel(item.source)}</span>
         <span className="lp-time">
           {item.url ? (

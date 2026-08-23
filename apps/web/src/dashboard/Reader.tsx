@@ -202,7 +202,7 @@ export function Reader() {
       )}
 
       {items.map((item) => (
-        <ReaderCard key={item.id} item={item} />
+        <ReaderCard key={item.id} item={item} navigable />
       ))}
 
       {cursor && (

@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import CapacitorBackgroundRunner
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -7,7 +8,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Background Runner: registers the BGTask launch handler, which Apple
+        // requires before launch finishes. Without these two lines the plugin
+        // still SUBMITS refresh-task requests on backgrounding (so everything
+        // looks configured, and the foreground dispatchEvent diagnostics all
+        // pass, because they execute the runner directly and never touch
+        // BGTaskScheduler) — but iOS has no handler to launch, so background
+        // checks never ran. That was the entire bug: reader-check.js, the
+        // Info.plist identifiers, KV sync and permissions were all correct.
+        BackgroundRunnerPlugin.registerBackgroundTask()
+        BackgroundRunnerPlugin.handleApplicationDidFinishLaunching(launchOptions: launchOptions)
         return true
     }
 
