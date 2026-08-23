@@ -21,3 +21,6 @@ media-uploads/
 # OS / editors
 *.DS_Store
 .DS_Store
+
+# Claude Code — personal, machine-local permission grants
+.claude/settings.local.json
