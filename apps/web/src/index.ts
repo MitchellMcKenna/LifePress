@@ -42,9 +42,13 @@ const config = loadConfig();
 await configureLogging(config.LOG_LEVEL === "debug" ? "debug" : "info");
 await runMigrations(config.DATABASE_URL);
 registerBuiltinConnectors();
-const { db } = createDb(config.DATABASE_URL);
-const sql = postgres(config.DATABASE_URL, { onnotice: () => {} });
-const queue = createQueue(config.DATABASE_URL);
+// Single-user self-host on a 1GB droplet: explicit low pool caps. Web runs
+// three independent postgres clients (pg.Pool for drizzle, postgres.js for
+// Fedify's KV/queue stores, pg-boss for jobs) — defaults are 10 each, a
+// 30-connection ceiling from this process alone before worker's own three.
+const { db } = createDb(config.DATABASE_URL, { max: 4 });
+const sql = postgres(config.DATABASE_URL, { onnotice: () => {}, max: 4 });
+const queue = createQueue(config.DATABASE_URL, { max: 3 });
 const fed = createLifepressFederation({ db, sql, config, jobQueue: queue });
 const auth = createAuth(db, config);
 const broker = createTokenBroker(config);

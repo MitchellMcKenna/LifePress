@@ -1,5 +1,14 @@
 # LifePress self-host deployment: three containers, no Redis.
 # Copy .env.example to .env and set DATABASE_URL/LIFEPRESS_SECRET/PUBLIC_URL.
+#
+# Sized for a small single-user droplet: json-file logs are unbounded by
+# default and were eating real disk, so every service shares this cap.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   web:
     image: lifepress/lifepress:2
@@ -15,6 +24,7 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+    logging: *default-logging
 
   worker:
     image: lifepress/lifepress:2
@@ -29,6 +39,7 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+    logging: *default-logging
 
   # APNs push relay — the one container that holds Apple credentials.
   # Requires a paid Apple Developer account (.p8 key in ./apns/AuthKey.p8)
@@ -48,9 +59,26 @@ services:
     volumes:
       - ./apns:/apns:ro
     restart: unless-stopped
+    logging: *default-logging
 
   db:
     image: postgres:17-alpine
+    # Defaults are sized for a much bigger machine than a 1GB droplet:
+    # shared_buffers=128MB alone is 13% of the whole box, and
+    # effective_cache_size=4GB is a wrong planner hint here — it tells
+    # postgres reads are cached when the box is actually swapping, which
+    # only feeds more iowait. max_connections=20 pairs with the app-side
+    # pool caps in apps/web/src/index.ts and apps/worker/src/index.ts
+    # (their combined ceiling is ~18) — never lower this on its own, or the
+    # app trades memory pressure for connection-refused under load.
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=32MB"
+      - "-c"
+      - "effective_cache_size=256MB"
+      - "-c"
+      - "max_connections=20"
     environment:
       POSTGRES_USER: lifepress
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lifepress}
@@ -63,6 +91,7 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    logging: *default-logging
 
 volumes:
   pgdata:

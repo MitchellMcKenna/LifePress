@@ -23,9 +23,11 @@ await configure({
     { category: ["logtape", "meta"], sinks: [], lowestLevel: "warning" },
   ],
 });
-const { db } = createDb(config.DATABASE_URL);
-const sql = postgres(config.DATABASE_URL, { onnotice: () => {} });
-const queue = createQueue(config.DATABASE_URL);
+// See apps/web/src/index.ts — same three-pool structure, worker just needs
+// fewer connections since it has no per-request concurrency.
+const { db } = createDb(config.DATABASE_URL, { max: 2 });
+const sql = postgres(config.DATABASE_URL, { onnotice: () => {}, max: 2 });
+const queue = createQueue(config.DATABASE_URL, { max: 3 });
 const fed = createLifepressFederation({ db, sql, config, jobQueue: queue });
 const broker = createTokenBroker(config);
 // SSRF-guarded fetch for all connector traffic (relaxed on http:// dev instances)

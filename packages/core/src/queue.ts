@@ -19,8 +19,12 @@ export interface JobQueue {
   stop(): Promise<void>;
 }
 
-export function createQueue(databaseUrl: string): JobQueue {
-  const boss = new PgBoss({ connectionString: databaseUrl, schema: "pgboss" });
+export function createQueue(databaseUrl: string, opts?: { max?: number }): JobQueue {
+  const boss = new PgBoss({
+    connectionString: databaseUrl,
+    schema: "pgboss",
+    ...(opts?.max !== undefined ? { max: opts.max } : {}),
+  });
   boss.on("error", (err) => console.error("[queue] pg-boss error", err));
   const created = new Set<string>();
 
